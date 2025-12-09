@@ -22,6 +22,11 @@ dl-routines += \
 # huge page.
 THP-PAGE-SIZE = 0x1000000
 
+# powerpc32/Makefile sets the soname of the 32-bit vDSO.
+ifndef vdso-soname
+vdso-soname = linux-vdso64.so.1
+endif
+
 # Otherwise tst-tls-dlinfo fails due to tst-tlsmod2.so using static tls.
 ifeq ($(have-tls-get-addr-optimize),yes)
 LDFLAGS-tst-tlsmod2.so += -Wl,--no-tls-get-addr-optimize

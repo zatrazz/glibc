@@ -751,6 +751,57 @@ tests-special += \
   # tests-special
 endif
 
+# The soname of the kernel vDSO.  ABIs with a different name override it
+# in their sysdeps Makefile.
+ifndef vdso-soname
+vdso-soname = linux-vdso.so.1
+endif
+
+# Programs with a DT_NEEDED entry for the kernel vDSO (BZ 33335).  They
+# are linked against tst-vdso-stub.so, which has the vDSO soname, and the
+# dynamic loader must satisfy the dependency with the kernel vDSO.
+# tst-vdso-needed-before-ld puts the vDSO right before the dynamic loader
+# in the search list, and tst-vdso-needed-after-ld right after it.
+tests-vdso = \
+  tst-vdso-needed-after-ld \
+  tst-vdso-needed-before-ld \
+  # tests-vdso
+tests += $(tests-vdso)
+modules-names += \
+  tst-vdso-stub \
+  # modules-names
+tst-vdso-cflags = -DVDSO_SONAME=\"$(vdso-soname)\"
+CFLAGS-tst-vdso-needed-after-ld.c += $(tst-vdso-cflags)
+CFLAGS-tst-vdso-needed-before-ld.c += $(tst-vdso-cflags)
+
+LDFLAGS-tst-vdso-stub.so += -Wl,-soname,$(vdso-soname)
+# If the kernel vDSO has another soname (or there is no vDSO), the
+# programs load the stub through this link, start, and report
+# UNSUPPORTED.  A dynamic loader that ignores the kernel vDSO also loads
+# it, which the tests detect.
+$(objpfx)$(vdso-soname): $(objpfx)tst-vdso-stub.so
+	$(make-link)
+$(tests-vdso:%=$(objpfx)%.out): $(objpfx)$(vdso-soname)
+
+# List libc.so.6, the stub and ld.so explicitly, and keep them even if the
+# toolchain defaults to --as-needed: the programs do not reference any
+# symbol from the stub.  The test link may also add other DT_NEEDED
+# entries (libgcc_s.so.1 on arm) before the ld.so entry from the libc.so
+# linker script, which would separate the vDSO from ld.so.
+LDLIBS-tst-vdso-needed-before-ld = \
+  -Wl,--push-state,--no-as-needed \
+  $(common-objpfx)libc.so$(libc.so-version) $(objpfx)tst-vdso-stub.so \
+  $(objpfx)ld.so -Wl,--pop-state
+LDLIBS-tst-vdso-needed-after-ld = \
+  -Wl,--push-state,--no-as-needed \
+  $(common-objpfx)libc.so$(libc.so-version) $(objpfx)ld.so \
+  $(objpfx)tst-vdso-stub.so -Wl,--pop-state
+# ld.so is not a prerequisite: the +nolink-deps entry needed to keep it
+# out of $^ would be inherited by the libc.so rule when make relinks
+# libc.so for these tests, and drop ld.so from the libc.so link.
+$(tests-vdso:%=$(objpfx)%): +nolink-deps += $(objpfx)tst-vdso-stub.so
+$(tests-vdso:%=$(objpfx)%): $(objpfx)tst-vdso-stub.so
+
 # THP-PAGE-SIZE is the largest PMD transparent huge page size the ABI supports
 # that does not exceed MAX_THP_PAGESIZE.  Default to 2MB, the most common PMD
 # huge page size, and each ABIs with a different size can override it in their

@@ -9,6 +9,10 @@ CPPFLAGS-divdi3.c = -Din_divdi3_c
 endif
 endif
 
+ifeq ($(subdir),elf)
+vdso-soname = linux-vdso32.so.1
+endif
+
 ifeq ($(subdir),conform)
 # For bug 21635.
 conformtest-xfail-conds += powerpc32-linux

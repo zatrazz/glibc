@@ -45,4 +45,6 @@ CFLAGS-dl-writev.op = $(no-stack-protector)
 # Non-PAE kernels map the transparent huge page at the PGD level (4MB),
 # while PAE and 64-bit kernels use a 2MB PMD huge page.
 THP-PAGE-SIZE = 0x400000
+
+vdso-soname = linux-gate.so.1
 endif

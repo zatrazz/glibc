@@ -19,4 +19,6 @@ endif
 
 ifeq ($(subdir),elf)
 THP-PAGE-SIZE = 0
+
+vdso-soname = linux-gate.so.1
 endif

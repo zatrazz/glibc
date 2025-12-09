@@ -14,6 +14,9 @@ test-xfail-check-execstack = yes
 test-xfail-check-wx-segment = *
 
 THP-PAGE-SIZE = 0
+
+# hppa uses the 32-bit vDSO.
+vdso-soname = linux-vdso32.so.1
 endif # $(subdir) == elf
 
 ifeq ($(subdir),misc)

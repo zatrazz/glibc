@@ -1965,16 +1965,32 @@ dl_main (const ElfW(Phdr) *phdr,
      symbol search order because gdb uses the chain's order as its
      symbol search order.  */
 
-  _dl_rtld_map.l_prev = main_map->l_searchlist.r_list[i - 1];
+  struct link_map **searchlist = main_map->l_searchlist.r_list;
+  unsigned int nsearchlist = main_map->l_searchlist.r_nlist;
+  unsigned int prev = i - 1;
+  unsigned int next = i + 1;
+#ifdef NEED_DL_SYSINFO_DSO
+  /* setup_vdso placed the vDSO in the chain right after the dynamic
+     loader, before any dependency was loaded.  A DT_NEEDED entry that
+     names the vDSO puts it in the search list too, but does not move it
+     in the chain (BZ 33335).  Skip it when looking for the neighbors of
+     the dynamic loader in the search list.  The vDSO appears at most
+     once in the search list, and never first.  */
+  if (searchlist[prev] == GLRO(dl_sysinfo_map))
+    --prev;
+  if (next < nsearchlist && searchlist[next] == GLRO(dl_sysinfo_map))
+    ++next;
+#endif
+
+  _dl_rtld_map.l_prev = searchlist[prev];
   if (__glibc_likely (state.mode == rtld_mode_normal))
     {
-      _dl_rtld_map.l_next = (i + 1 < main_map->l_searchlist.r_nlist
-				? main_map->l_searchlist.r_list[i + 1]
-				: NULL);
+      _dl_rtld_map.l_next = next < nsearchlist ? searchlist[next] : NULL;
 #ifdef NEED_DL_SYSINFO_DSO
+      /* The vDSO sits between the main program and the first object
+	 loaded after it.  */
       if (GLRO(dl_sysinfo_map) != NULL
-	  && _dl_rtld_map.l_prev->l_next == GLRO(dl_sysinfo_map)
-	  && _dl_rtld_map.l_next != GLRO(dl_sysinfo_map))
+	  && _dl_rtld_map.l_prev->l_next == GLRO(dl_sysinfo_map))
 	_dl_rtld_map.l_prev = GLRO(dl_sysinfo_map);
 #endif
     }
