@@ -350,9 +350,30 @@ tests += \
   tst-atfork4 \
   tst-create1 \
   tst-create2 \
+  tst-create3 \
+  tst-create5 \
+  tst-create6 \
+  tst-create11 \
+  tst-create13 \
   tst-fini1 \
   tst-pt-tls4 \
   # tests
+
+ifeq ($(subdir),nptl)
+# These tests need ELF constructors to run without dl_load_lock held,
+# which requires a dl-init-state.h implementation that can block on
+# another thread's constructor execution (BZ 15686).  Only NPTL
+# provides one; elsewhere they would deadlock.
+tests += \
+  tst-create4 \
+  tst-create7 \
+  tst-create8 \
+  tst-create9 \
+  tst-create10 \
+  tst-create12 \
+  tst-create14 \
+  # tests
+endif
 
 tests-nolibpthread += \
   tst-fini1 \
@@ -365,8 +386,30 @@ modules-names += \
   tst-atfork2mod \
   tst-atfork3mod \
   tst-atfork4mod \
+  tst-create10mod-x \
+  tst-create11mod-plugin \
+  tst-create11mod-x \
+  tst-create12mod-x \
+  tst-create12mod-y \
+  tst-create13mod-x \
+  tst-create14mod-c \
+  tst-create14mod-d \
+  tst-create14mod-x \
+  tst-create14mod-y \
   tst-create1mod \
   tst-create2mod \
+  tst-create3mod \
+  tst-create4mod-a \
+  tst-create4mod-b \
+  tst-create6mod \
+  tst-create7mod-d1 \
+  tst-create7mod-q \
+  tst-create7mod-r \
+  tst-create7mod-z \
+  tst-create8mod-slow \
+  tst-create8mod-y \
+  tst-create9mod-m \
+  tst-create9mod-n \
   tst-fini1mod \
   tst-stack2-mod \
   tst-tls4moda \
@@ -379,6 +422,18 @@ tst-atfork2mod.so-no-z-defs = yes
 tst-atfork3mod.so-no-z-defs = yes
 tst-atfork4mod.so-no-z-defs = yes
 tst-create1mod.so-no-z-defs = yes
+tst-create4mod-a.so-no-z-defs = yes
+tst-create4mod-b.so-no-z-defs = yes
+tst-create7mod-d1.so-no-z-defs = yes
+tst-create8mod-slow.so-no-z-defs = yes
+tst-create8mod-y.so-no-z-defs = yes
+tst-create10mod-x.so-no-z-defs = yes
+tst-create11mod-x.so-no-z-defs = yes
+tst-create12mod-x.so-no-z-defs = yes
+tst-create12mod-y.so-no-z-defs = yes
+tst-create13mod-x.so-no-z-defs = yes
+tst-create14mod-c.so-no-z-defs = yes
+tst-create14mod-d.so-no-z-defs = yes
 
 ifeq ($(build-shared),yes)
 # Build all the modules even when not actually running test programs.
@@ -545,6 +600,84 @@ $(objpfx)tst-create1.out: $(objpfx)tst-create1mod.so
 $(objpfx)tst-create2: $(shared-thread-library)
 $(objpfx)tst-create2mod.so: $(libsupport) $(shared-thread-library)
 $(objpfx)tst-create2.out: $(objpfx)tst-create2mod.so
+
+$(objpfx)tst-create3: $(shared-thread-library)
+$(objpfx)tst-create3.out: $(objpfx)tst-create3mod.so
+
+# tst-create4 verifies that a long-running constructor does not block
+# concurrent dlopen of an unrelated library.  Thread A's constructor
+# blocks on a barrier defined in the main program; thread B dlopens a
+# different library.
+LDFLAGS-tst-create4 = -Wl,-export-dynamic
+$(objpfx)tst-create4: $(shared-thread-library)
+$(objpfx)tst-create4mod-a.so: $(shared-thread-library)
+$(objpfx)tst-create4mod-b.so: $(shared-thread-library)
+$(objpfx)tst-create4.out: $(objpfx)tst-create4mod-a.so \
+  $(objpfx)tst-create4mod-b.so
+
+$(objpfx)tst-create5: $(shared-thread-library)
+
+# tst-create6 combines what tst-create2 and tst-create3 exercise
+# separately: the module constructor spawns and joins a thread (thread
+# creation takes dl_load_tls_lock in _dl_allocate_tls_init) while a
+# second thread concurrently dlopens the same DSO and waits for the
+# constructor to complete.  The wait must not hold dl_load_tls_lock,
+# otherwise the constructor's pthread_create blocks on it and the test
+# deadlocks.
+$(objpfx)tst-create6: $(shared-thread-library)
+$(objpfx)tst-create6mod.so: $(shared-thread-library)
+$(objpfx)tst-create6.out: $(objpfx)tst-create6mod.so
+
+# tst-create7 to tst-create14 share the synchronization flags in
+# tst-create-sync.h, defined in the test programs and exported to the
+# modules.
+LDFLAGS-tst-create7 = -Wl,-export-dynamic
+LDFLAGS-tst-create8 = -Wl,-export-dynamic
+LDFLAGS-tst-create9 = -Wl,-export-dynamic
+LDFLAGS-tst-create10 = -Wl,-export-dynamic
+LDFLAGS-tst-create11 = -Wl,-export-dynamic
+LDFLAGS-tst-create12 = -Wl,-export-dynamic
+LDFLAGS-tst-create13 = -Wl,-export-dynamic
+LDFLAGS-tst-create14 = -Wl,-export-dynamic
+
+$(objpfx)tst-create7: $(shared-thread-library)
+$(objpfx)tst-create7mod-z.so: $(objpfx)tst-create7mod-d1.so
+$(objpfx)tst-create7mod-q.so: $(objpfx)tst-create7mod-z.so
+$(objpfx)tst-create7mod-r.so: $(objpfx)tst-create7mod-z.so
+$(objpfx)tst-create7.out: $(objpfx)tst-create7mod-q.so \
+  $(objpfx)tst-create7mod-r.so
+
+$(objpfx)tst-create8: $(shared-thread-library)
+$(objpfx)tst-create8.out: $(objpfx)tst-create8mod-slow.so \
+  $(objpfx)tst-create8mod-y.so
+
+$(objpfx)tst-create9mod-m.so: $(shared-thread-library)
+$(objpfx)tst-create9mod-n.so: $(objpfx)tst-create9mod-m.so
+$(objpfx)tst-create9.out: $(objpfx)tst-create9mod-n.so
+
+$(objpfx)tst-create10: $(shared-thread-library)
+$(objpfx)tst-create10.out: $(objpfx)tst-create10mod-x.so
+
+$(objpfx)tst-create11mod-x.so: $(shared-thread-library)
+$(objpfx)tst-create11mod-plugin.so: $(objpfx)tst-create11mod-x.so
+$(objpfx)tst-create11.out: $(objpfx)tst-create11mod-plugin.so
+
+$(objpfx)tst-create12: $(shared-thread-library)
+$(objpfx)tst-create12.out: $(objpfx)tst-create12mod-x.so \
+  $(objpfx)tst-create12mod-y.so
+
+$(objpfx)tst-create13: $(shared-thread-library)
+$(objpfx)tst-create13.out: $(objpfx)tst-create13mod-x.so
+
+# tst-create14mod-d.so references a symbol it only finds through the
+# local scope of tst-create14mod-y.so, at lazy binding time.
+LDFLAGS-tst-create14mod-d.so = -Wl,-z,lazy
+$(objpfx)tst-create14: $(shared-thread-library)
+$(objpfx)tst-create14mod-d.so: $(objpfx)tst-create14mod-c.so
+$(objpfx)tst-create14mod-x.so: $(objpfx)tst-create14mod-d.so
+$(objpfx)tst-create14mod-y.so: $(objpfx)tst-create14mod-d.so
+$(objpfx)tst-create14.out: $(objpfx)tst-create14mod-x.so \
+  $(objpfx)tst-create14mod-y.so
 
 $(objpfx)tst-stack2.out: $(objpfx)tst-stack2-mod.so
 $(objpfx)tst-stack2-mod.so: $(shared-thread-library)

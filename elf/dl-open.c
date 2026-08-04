@@ -37,6 +37,7 @@
 #include <libc-early-init.h>
 #include <gnu/lib-names.h>
 #include <dl-find_object.h>
+#include <dl-init-state.h>
 
 #include <dl-dst.h>
 #include <dl-prop.h>
@@ -268,6 +269,27 @@ scope_size (struct link_map *map)
   return cnt;
 }
 
+/* Return true if IMAP, an object in the search list of the object
+   being opened, was not loaded by the current dlopen call, so that
+   the search list of the new object has to be added to its scope.
+   Objects whose constructors have started were loaded earlier.  An
+   object that another thread's in-flight dlopen call has scheduled
+   for initialization was loaded by that call as well; this is the
+   state a serialized dlopen would have observed as initialized.
+   Objects scheduled by an outer dlopen call of the current thread
+   (a recursive dlopen from an ELF constructor) keep the previous
+   behavior.  */
+static bool
+is_preexisting_object (struct link_map *imap)
+{
+  if (imap->l_type != lt_loaded)
+    return false;
+  if (l_init_called (imap))
+    return true;
+  return (imap->l_init_state == lm_init_scheduled
+	  && imap->l_init_thread != _dl_init_state_self ());
+}
+
 /* Resize the scopes of depended-upon objects, so that the new object
    can be added later without further allocation of memory.  This
    function can raise an exceptions due to malloc failure.  */
@@ -280,9 +302,9 @@ resize_scopes (struct link_map *new)
     {
       struct link_map *imap = new->l_searchlist.r_list[i];
 
-      /* If the initializer has been called already, the object has
-	 not been loaded here and now.  */
-      if (l_init_called (imap) && imap->l_type == lt_loaded)
+      /* If the object has not been loaded here and now, extend its
+	 scope.  */
+      if (is_preexisting_object (imap))
 	{
 	  if (scope_has_map (imap, new))
 	    /* Avoid duplicates.  */
@@ -346,7 +368,7 @@ update_scopes (struct link_map *new)
       struct link_map *imap = new->l_searchlist.r_list[i];
       int from_scope = 0;
 
-      if (l_init_called (imap) && imap->l_type == lt_loaded)
+      if (is_preexisting_object (imap))
 	{
 	  if (scope_has_map (imap, new))
 	    /* Avoid duplicates.  */
@@ -550,9 +572,9 @@ dl_open_worker_begin (void *a)
 	  new->l_nodelete_active = true;
 	}
 
-      /* Finalize the addition to the global scope.  */
-      if ((mode & RTLD_GLOBAL) && new->l_global == 0)
-	add_to_global_update (args);
+      /* The addition to the global scope is finalized in
+	 dl_open_worker, once the constructors of the object have
+	 completed.  */
 
       /* It is not possible to run the ELF constructor for the new
 	 link map if it has not executed yet: If this dlopen call came
@@ -735,7 +757,31 @@ dl_open_worker (void *a)
   }
 
   if (!args->worker_continue)
-    return;
+    {
+      /* The object (if any) was already fully open, and its
+	 constructors may still be running as part of another
+	 thread's in-flight dlopen call.  Wait for them, so that
+	 dlopen does not return the object unconstructed.  A
+	 recursive dlopen from an ELF constructor does not wait for
+	 constructors its own thread is responsible for (they run
+	 once the outer dlopen or the startup initialization
+	 continues), keeping the previous behavior.  This must happen
+	 after dl_load_tls_lock has been released above, so that the
+	 constructors can create threads.  */
+      if (args->map != NULL && !(args->mode & __RTLD_SPROF))
+	{
+	  _dl_init_wait (args->map, true);
+
+	  /* Finalize the addition to the global scope, after the wait
+	     above, so that the object does not become visible to
+	     global symbol lookups before its constructors completed.
+	     Another thread may have added it in the meantime.  The
+	     slots have been reserved in dl_open_worker_begin.  */
+	  if ((args->mode & RTLD_GLOBAL) && args->map->l_global == 0)
+	    add_to_global_update (args);
+	}
+      return;
+    }
 
   int mode = args->mode;
   struct link_map *new = args->map;
@@ -782,10 +828,28 @@ dl_open_worker (void *a)
 
   maybe_report_r_debug_consistent (args);
 
-  /* Run the initializer functions of new objects.  Temporarily
-     disable the exception handler, so that lazy binding failures are
-     fatal.  */
+  /* Claim the constructors this call is going to run while the lock
+     is still held, so that concurrent dlopen callers wait for their
+     completion once the lock is released, instead of observing the
+     new objects unconstructed or constructing them in the wrong
+     order.  */
+  _dl_init_schedule (new);
+
+  /* Run the initializer functions of new objects.  This runs without
+     dl_load_lock: the constructors may use arbitrary libc
+     functionality, and threads they create (or any other thread) may
+     enter the dynamic loader concurrently (BZ 15686).  _dl_init
+     acquires the lock for its own constructor state changes and
+     releases it around the actual constructor invocations.
+     Temporarily disable the exception handler, so that lazy binding
+     failures are fatal.  */
+#if DL_INIT_STATE_RELEASE_LOCK
+  __rtld_lock_unlock_recursive (GL(dl_load_lock));
+#endif
   _dl_catch_exception (NULL, call_dl_init, args);
+#if DL_INIT_STATE_RELEASE_LOCK
+  __rtld_lock_lock_recursive (GL(dl_load_lock));
+#endif
 
   /* Now we can make the new map available in the global scope.  */
   if (mode & RTLD_GLOBAL)
@@ -883,8 +947,12 @@ no more namespaces available for dlmopen()"));
   args.map = _dl_lookup_map (args.nsid, file);
   if (is_already_fully_open (args.map, mode))
     {
-      /* We can use the fast path.  */
+      /* We can use the fast path.  The object cannot vanish once the
+	 open count has been incremented, so waiting for in-flight
+	 constructor execution in another thread (which releases the
+	 lock) is safe.  */
       ++args.map->l_direct_opencount;
+      _dl_init_wait (args.map, true);
       __rtld_lock_unlock_recursive (GL(dl_load_lock));
       return args.map;
     }

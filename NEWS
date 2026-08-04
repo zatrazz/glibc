@@ -12,6 +12,16 @@ Major new features:
 * Additional optimized and correctly rounded mathematical functions have
   been imported from the CORE-MATH project, in particular cbrt.
 
+* The dynamic linker no longer holds its internal loader lock while
+  running ELF constructors from dlopen.  Constructors can now spawn and
+  join threads that use the dynamic loader (for example through the
+  first access to a C++ thread_local variable, lazy binding, or dlopen
+  itself), and other threads can call dlopen, dlsym, and dlclose while
+  a constructor is running, without deadlocking.  dlopen still returns
+  only after the constructors of the requested object and its
+  dependencies have completed, including when another thread's dlopen
+  call runs them.
+
 Deprecated and removed features, and other changes affecting compatibility:
 
 * The posix_spawn_file_actions_addchdir and posix_spawn_file_actions_addfchdir

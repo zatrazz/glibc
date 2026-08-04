@@ -17,9 +17,11 @@
    <https://www.gnu.org/licenses/>.  */
 
 #include <assert.h>
+#include <atomic.h>
 #include <string.h>
 #include <ldsodefs.h>
 #include <elf-initfini.h>
+#include <dl-init-state.h>
 
 void
 _dl_fini (void)
@@ -115,7 +117,33 @@ _dl_fini (void)
 	    {
 	      struct link_map *l = maps[i];
 
-	      if (l_init_called (l))
+	      /* If another thread is running the constructors of L
+		 from an in-flight dlopen call, wait for them to finish
+		 before running the destructors, as the serialization
+		 through dl_load_lock previously guaranteed.  Do not
+		 wait for constructors that are only scheduled: they
+		 have not started, so there is nothing to finalize, and
+		 their owner may itself be waiting for a constructor
+		 running in this thread (an exit call from a
+		 constructor).  A constructor running in this very
+		 thread is not waited for; the destructors run from
+		 within it, as before.  The decision is made under the
+		 lock, so that a scheduled map cannot start running
+		 between the check and the destructor call.  */
+	      bool called;
+	      unsigned int state = atomic_load_acquire (&l->l_init_state);
+	      if ((state == lm_init_scheduled || state == lm_init_running)
+		  && l->l_init_thread != _dl_init_state_self ())
+		{
+		  __rtld_lock_lock_recursive (GL(dl_load_lock));
+		  _dl_init_wait (l, false);
+		  called = l_init_called (l);
+		  __rtld_lock_unlock_recursive (GL(dl_load_lock));
+		}
+	      else
+		called = l_init_called (l);
+
+	      if (called)
 		{
 		  _dl_call_fini (l);
 #ifdef SHARED
