@@ -26,12 +26,22 @@
 #include <sys/auxv.h>
 #include <sys/resource.h>
 
+/* Default value of the Linux stack_guard_gap boot parameter (in pages).
+   It can be changed with a boot argument and queried through /proc/cmdline.
+   A smaller configured gap only makes the computed size conservative,
+   however a larger value might make __pthread_main_stack over-report.  */
+#define STACK_GUARD_GAP_PAGES 256
+
 struct find_stack_args
 {
   uintptr_t stack_end;
+  uintptr_t from;
   uintptr_t to;
 #if _STACK_GROWS_DOWN
   uintptr_t last_to;
+  /* Whether the mapping that ends at LAST_TO is accessible (not
+     PROT_NONE).  */
+  bool last_accessible;
 #endif
   bool found;
 };
@@ -44,12 +54,14 @@ find_stack_vma (uintptr_t start, uintptr_t end, const char *perm, void *arg)
 
   if (start <= args->stack_end && args->stack_end < end)
     {
+      args->from = start;
       args->to = end;
       args->found = true;
       return true;
     }
 #if _STACK_GROWS_DOWN
   args->last_to = end;
+  args->last_accessible = perm[0] == 'r' || perm[1] == 'w' || perm[2] == 'x';
 #endif
   return false;
 }
@@ -85,7 +97,9 @@ __pthread_main_stack (void **stackaddr, size_t *stacksize)
 
   uintptr_t to;
 #if _STACK_GROWS_DOWN
+  uintptr_t from = 0;
   uintptr_t last_to = 0;
+  bool last_accessible = false;
   bool has_last_to = false;
 #endif
 
@@ -116,7 +130,9 @@ __pthread_main_stack (void **stackaddr, size_t *stacksize)
     {
       to = args.to;
 #if _STACK_GROWS_DOWN
+      from = args.from;
       last_to = args.last_to;
+      last_accessible = args.last_accessible;
       has_last_to = true;
 #endif
     }
@@ -128,9 +144,20 @@ __pthread_main_stack (void **stackaddr, size_t *stacksize)
      request.  */
   size &= -(uintptr_t) GLRO(dl_pagesize);
 #if _STACK_GROWS_DOWN
-  /* The limit might be too high.  */
-  if (has_last_to && size > (uintptr_t) stack_end - last_to)
-    size = (uintptr_t) stack_end - last_to;
+  /* The limit might be too high: the stack can not grow into the mapping
+     below it, and the kernel also keeps the stack guard gap from that
+     mapping if it is accessible.  The pages already mapped are always
+     usable.  */
+  if (has_last_to)
+    {
+      uintptr_t lowest = last_to;
+      if (last_accessible)
+	lowest += STACK_GUARD_GAP_PAGES * GLRO(dl_pagesize);
+      if (lowest > from)
+	lowest = from;
+      if (size > (uintptr_t) stack_end - lowest)
+	size = (uintptr_t) stack_end - lowest;
+    }
 #else
   /* The limit might be too low.  */
   if (size < to - (uintptr_t) stack_end)
