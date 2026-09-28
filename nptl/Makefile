@@ -477,6 +477,7 @@ ifeq ($(build-shared),yes)
 tests += \
   tst-audit-threads \
   tst-compat-forwarder \
+  tst-pthread-unwind-preload \
   # tests
 tests-internal += \
   tst-stackguard1 \
@@ -698,6 +699,12 @@ endif
 
 LDLIBS-tst-cancel24 = -Wl,--no-as-needed -lstdc++
 LDLIBS-tst-cancel24-static = $(LDLIBS-tst-cancel24)
+
+# libsupport is built with unwind tables, which on some ABIs (arm) reference
+# the EHABI personality routines and make every test depend on libgcc_s.
+# Resolve them with the libgcc stubs, so the test starts without
+# libgcc_s loaded (the unwinder uses its own personality routines).
+LDLIBS-tst-pthread-unwind-preload = $(gnulib-arch)
 
 ifeq ($(build-shared),yes)
 
