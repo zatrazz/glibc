@@ -176,6 +176,32 @@
 
 # define HAVE_CLONE3_WRAPPER		1
 
+/* The kernel preserves V0-V31 across a syscall, and thus bits [127:0]
+   of Z0-Z31, but it zeroes the remaining bits of Z0-Z31 and all of
+   P0-P15 and FFR (see Documentation/arch/arm64/sve.rst in Linux).  If
+   SVE code generation is enabled, the compiler might keep SVE state live
+   across the syscall, so the SVE registers must be clobbered.  There is
+   no syntax to clobber only the upper bits of the Z registers, so the
+   whole of Z0-Z31 is clobbered; this makes the compiler save and restore
+   the callee-saved D8-D15 around the syscall.  Clang does not accept
+   "ffr" as a clobber.  */
+# ifdef __ARM_FEATURE_SVE
+#  ifdef __clang__
+#   define __SYSCALL_CLOBBERS_FFR
+#  else
+#   define __SYSCALL_CLOBBERS_FFR , "ffr"
+#  endif
+#  define __SYSCALL_CLOBBERS						\
+	"z0", "z1", "z2", "z3", "z4", "z5", "z6", "z7", "z8", "z9",	\
+	"z10", "z11", "z12", "z13", "z14", "z15", "z16", "z17", "z18",	\
+	"z19", "z20", "z21", "z22", "z23", "z24", "z25", "z26", "z27",	\
+	"z28", "z29", "z30", "z31", "p0", "p1", "p2", "p3", "p4", "p5",	\
+	"p6", "p7", "p8", "p9", "p10", "p11", "p12", "p13", "p14",	\
+	"p15" __SYSCALL_CLOBBERS_FFR, "memory"
+# else
+#  define __SYSCALL_CLOBBERS "memory"
+# endif
+
 # undef INTERNAL_SYSCALL_RAW
 # define INTERNAL_SYSCALL_RAW(name, nr, args...)		\
   ({ long _sys_result;						\
@@ -183,7 +209,8 @@
        LOAD_ARGS_##nr (args)					\
        register long _x8 asm ("x8") = (name);			\
        asm volatile ("svc	0	// syscall " # name     \
-		     : "=r" (_x0) : "r"(_x8) ASM_ARGS_##nr : "memory");	\
+		     : "=r" (_x0) : "r"(_x8) ASM_ARGS_##nr		\
+		     : __SYSCALL_CLOBBERS);				\
        _sys_result = _x0;					\
      }								\
      _sys_result; })
