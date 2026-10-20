@@ -75,6 +75,17 @@ ifeq ($(subdir),gmon)
 CFLAGS-mcount.c += -mgeneral-regs-only
 endif
 
+# Build the dynamic linker for the base architecture, so it does not use
+# SVE (or any other extension enabled by CFLAGS) and does not need the
+# SVE syscall clobbers.  Both -mcpu and -march are overridden so that a
+# -mcpu in CFLAGS does not conflict with -march.
+rtld-base-cflags = -mcpu=generic -march=armv8-a
+ifeq ($(subdir),elf)
+CFLAGS-.os += $(if $(filter $(@F),$(patsubst %,%.os,$(all-rtld-routines))),\
+		   $(rtld-base-cflags))
+endif
+rtld-CFLAGS += $(rtld-base-cflags)
+
 ifeq ($(subdir),math)
 CPPFLAGS += -I../soft-fp
 endif
