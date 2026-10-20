@@ -176,8 +176,92 @@
 
 # define HAVE_CLONE3_WRAPPER		1
 
-# undef INTERNAL_SYSCALL_RAW
-# define INTERNAL_SYSCALL_RAW(name, nr, args...)		\
+# ifdef __ARM_FEATURE_SVE
+/* The kernel preserves V0-V31 across a syscall, and thus bits [127:0]
+   of Z0-Z31, but it zeroes the remaining bits of Z0-Z31 and all of
+   P0-P15 and FFR (see Documentation/arch/arm64/sve.rst in Linux).  If
+   SVE code generation is enabled, the compiler might keep SVE state live
+   across an inline syscall.  There is no syntax to clobber only the
+   upper bits of the Z registers, and clobbering them in full makes the
+   compiler save the callee-saved D8-D15, so issue the syscall from an
+   out-of-line function instead: the procedure call standard already
+   treats that state as clobbered by a call.  The syscall number is the
+   last argument, so the syscall arguments are already in place.
+
+   The functions are defined in a COMDAT group by every translation unit
+   that includes this header, so each module gets one hidden copy.  They
+   are written in assembly so the compiler cannot see what they clobber
+   and rely on it.  */
+long int __aarch64_syscall0 (long int) attribute_hidden;
+long int __aarch64_syscall1 (long int, long int) attribute_hidden;
+long int __aarch64_syscall2 (long int, long int, long int)
+  attribute_hidden;
+long int __aarch64_syscall3 (long int, long int, long int, long int)
+  attribute_hidden;
+long int __aarch64_syscall4 (long int, long int, long int, long int,
+			     long int) attribute_hidden;
+long int __aarch64_syscall5 (long int, long int, long int, long int,
+			     long int, long int) attribute_hidden;
+long int __aarch64_syscall6 (long int, long int, long int, long int,
+			     long int, long int, long int) attribute_hidden;
+
+#  ifdef __ARM_FEATURE_BTI_DEFAULT
+#   define __AARCH64_SYSCALL_BTI "hint	34\n"
+#  else
+#   define __AARCH64_SYSCALL_BTI
+#  endif
+#  define __AARCH64_SYSCALL_STUB(n, reg)				\
+  ".p2align 2\n"							\
+  ".weak __aarch64_syscall" #n "\n"					\
+  ".hidden __aarch64_syscall" #n "\n"					\
+  ".type __aarch64_syscall" #n ", %function\n"				\
+  "__aarch64_syscall" #n ":\n"						\
+  ".cfi_startproc\n"							\
+  __AARCH64_SYSCALL_BTI							\
+  "mov	x8, " #reg "\n"							\
+  "svc	0\n"								\
+  "ret\n"								\
+  ".cfi_endproc\n"							\
+  ".size __aarch64_syscall" #n ", . - __aarch64_syscall" #n "\n"
+asm (".pushsection .text.__aarch64_syscall0,\"axG\",%progbits,"
+     "__aarch64_syscall0,comdat\n"
+     __AARCH64_SYSCALL_STUB (0, x0)
+     __AARCH64_SYSCALL_STUB (1, x1)
+     __AARCH64_SYSCALL_STUB (2, x2)
+     __AARCH64_SYSCALL_STUB (3, x3)
+     __AARCH64_SYSCALL_STUB (4, x4)
+     __AARCH64_SYSCALL_STUB (5, x5)
+     __AARCH64_SYSCALL_STUB (6, x6)
+     ".popsection");
+
+/* INTERNAL_SYSCALL_RAW always passes ARGS, so for NR == 0 there is an
+   empty argument.  */
+#  define __AARCH64_SYSCALL_0(name, ...) __aarch64_syscall0 (name)
+#  define __AARCH64_SYSCALL_1(name, a1)				\
+  __aarch64_syscall1 ((long int) (a1), name)
+#  define __AARCH64_SYSCALL_2(name, a1, a2)				\
+  __aarch64_syscall2 ((long int) (a1), (long int) (a2), name)
+#  define __AARCH64_SYSCALL_3(name, a1, a2, a3)			\
+  __aarch64_syscall3 ((long int) (a1), (long int) (a2),		\
+		      (long int) (a3), name)
+#  define __AARCH64_SYSCALL_4(name, a1, a2, a3, a4)			\
+  __aarch64_syscall4 ((long int) (a1), (long int) (a2),		\
+		      (long int) (a3), (long int) (a4), name)
+#  define __AARCH64_SYSCALL_5(name, a1, a2, a3, a4, a5)		\
+  __aarch64_syscall5 ((long int) (a1), (long int) (a2),		\
+		      (long int) (a3), (long int) (a4),			\
+		      (long int) (a5), name)
+#  define __AARCH64_SYSCALL_6(name, a1, a2, a3, a4, a5, a6)		\
+  __aarch64_syscall6 ((long int) (a1), (long int) (a2),		\
+		      (long int) (a3), (long int) (a4),			\
+		      (long int) (a5), (long int) (a6), name)
+
+#  undef INTERNAL_SYSCALL_RAW
+#  define INTERNAL_SYSCALL_RAW(name, nr, args...)			\
+  __AARCH64_SYSCALL_##nr ((long int) (name), args)
+# else
+#  undef INTERNAL_SYSCALL_RAW
+#  define INTERNAL_SYSCALL_RAW(name, nr, args...)		\
   ({ long _sys_result;						\
      {								\
        LOAD_ARGS_##nr (args)					\
@@ -187,6 +271,7 @@
        _sys_result = _x0;					\
      }								\
      _sys_result; })
+# endif
 
 # undef INTERNAL_SYSCALL
 # define INTERNAL_SYSCALL(name, nr, args...)			\

@@ -40,6 +40,21 @@ tests += \
   tst-aarch64-pkey \
   # tests
 
+tests-internal += \
+  tst-sve-syscall \
+  # tests-internal
+extra-test-objs += \
+  tst-sve-syscall-mod.o \
+  # extra-test-objs
+test-internal-extras += \
+  tst-sve-syscall-mod \
+  # test-internal-extras
+
+# The helper keeps SVE state live across syscalls, so it must be built
+# with SVE enabled.  It is only called after checking HWCAP_SVE.
+CFLAGS-tst-sve-syscall-mod.c += $(sve-cflags)
+$(objpfx)tst-sve-syscall: $(objpfx)tst-sve-syscall-mod.o
+
 ifeq (yes,$(have-test-bti))
 
 tests += \
