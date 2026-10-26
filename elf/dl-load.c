@@ -1327,6 +1327,25 @@ _dl_map_object_from_fd (const char *name, const char *origname, int fd,
       goto lose;
     }
 
+  /* The GOT entries used by the PLT are only covered by RELRO if the
+     object was linked for immediate binding.  */
+  TUNABLE_VALUE_TYPE (glibc, rtld, require_relro) relro
+    = TUNABLE_GET (glibc, rtld, require_relro, int32_t, NULL);
+  if (__glibc_unlikely (relro
+			!= TUNABLE_VALUE (glibc, rtld, require_relro, none))
+      && l->l_relro_size == 0)
+    {
+      errstring = N_("RELRO is required");
+      goto lose;
+    }
+  if (__glibc_unlikely (relro
+			== TUNABLE_VALUE (glibc, rtld, require_relro, full))
+      && l->l_info[DT_BIND_NOW] == NULL)
+    {
+      errstring = N_("full RELRO is required");
+      goto lose;
+    }
+
   if (l->l_phdr == NULL)
     {
       /* The program header is not contained in any of the segments.
