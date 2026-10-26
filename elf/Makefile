@@ -672,6 +672,23 @@ tests-special += \
   $(objpfx)tst-rtld-require-pie-nopie-deny.out \
   # tests-special
 endif
+ifeq (yes,$(have-test-textrel))
+tests += \
+  tst-rtld-textrel \
+  tst-rtld-textrel-default \
+  tst-rtld-textrel-needed \
+  tst-rtld-textrel-preload \
+  tst-rtld-textrel-preload-default \
+  # tests
+ifeq ($(run-built-tests),yes)
+tests-special += \
+  $(objpfx)tst-rtld-textrel-needed-deny.out \
+  # tests-special
+endif
+modules-names += \
+  tst-rtld-textrel-mod \
+  # modules-names
+endif
 ifeq ($(have-dt-relr),yes)
 tests += \
   tst-relr \
@@ -2290,6 +2307,28 @@ $(objpfx)tst-rtld-require-pie-nopie-deny.out: \
 	grep -q '^Fatal glibc error: non-PIE executable is not allowed$$' $@ \
 	  && grep -q '^status: 127$$' $@; \
 	  $(evaluate-test)
+
+LDFLAGS-tst-rtld-textrel-mod.so += -Wl,-z,notext
+$(objpfx)tst-rtld-textrel-needed: $(objpfx)tst-rtld-textrel-mod.so
+$(objpfx)tst-rtld-textrel-needed-deny.out: $(objpfx)tst-rtld-textrel-needed
+	$(test-program-cmd-before-env) \
+		$(run-program-env) \
+		GLIBC_TUNABLES=glibc.rtld.refuse_textrel=1 \
+		$(test-program-cmd-after-env) $< \
+		> $@ 2>&1; echo "status: $$?" >> $@; \
+	grep -q ': text relocations are not allowed$$' $@ \
+	  && grep -q '^status: 127$$' $@; \
+	  $(evaluate-test)
+$(objpfx)tst-rtld-textrel-preload.out: $(objpfx)tst-rtld-textrel-mod.so
+$(objpfx)tst-rtld-textrel-preload-default.out: \
+  $(objpfx)tst-rtld-textrel-mod.so
+tst-rtld-textrel-preload-ENV = LD_PRELOAD=$(objpfx)tst-rtld-textrel-mod.so
+tst-rtld-textrel-preload-TUNABLES = glibc.rtld.refuse_textrel=1
+tst-rtld-textrel-preload-default-ENV = \
+  LD_PRELOAD=$(objpfx)tst-rtld-textrel-mod.so
+$(objpfx)tst-rtld-textrel.out: $(objpfx)tst-rtld-textrel-mod.so
+$(objpfx)tst-rtld-textrel-default.out: $(objpfx)tst-rtld-textrel-mod.so
+tst-rtld-textrel-TUNABLES = glibc.rtld.refuse_textrel=1
 
 LDFLAGS-tst-array2 = -Wl,--no-as-needed
 LDFLAGS-tst-array5 = -Wl,--no-as-needed
