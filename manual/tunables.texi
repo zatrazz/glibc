@@ -576,6 +576,55 @@ The default value of this tunable is @samp{none}, which does not require
 RELRO.  Other values, including numbers, are ignored.
 @end deftp
 
+@deftp Tunable glibc.rtld.hardened
+Setting the @code{glibc.rtld.hardened} tunable to @code{1} sets the
+following tunables, unless they are set explicitly:
+
+@example
+glibc.rtld.require_pie=1
+glibc.rtld.execstack=0
+glibc.rtld.refuse_textrel=1
+glibc.rtld.refuse_rwx_segments=1
+glibc.rtld.bind_now=1
+glibc.rtld.ignore_relative_rpath=1
+glibc.rtld.require_relro=partial
+@end example
+
+@code{glibc.rtld.refuse_rwx_segments} is not set on ABIs that place the
+procedure linkage table in a writable and executable segment (HPPA and
+SPARC), and @code{glibc.rtld.execstack} is not set if @theglibc{} itself
+requires an executable stack (MIPS, when built for kernels older than 4.8).
+
+The explicit value of an individual tunable takes precedence.  If
+@code{glibc.rtld.hardened} is nonoverridable in @file{/etc/tunables.conf}
+(@pxref{System-wide Tunables}), the tunables it sets are nonoverridable
+too, so exceptions can only be made in @file{/etc/tunables.conf} itself,
+for instance with a filter:
+
+@example
+-*glibc.rtld.hardened=1
+[proc:/opt/legacy/bin/program]
+*glibc.rtld.require_pie=0
+@end example
+
+@code{glibc.rtld.require_relro} is set to @code{partial} rather than
+@code{full}, because @code{full} also rejects the shared objects that
+@theglibc{} does not build unless they are linked for immediate binding,
+and the compiler runtime libraries often are not.  For instance,
+@code{pthread_exit} and @code{pthread_cancel} abort the process if they
+cannot load @file{libgcc_s.so.1}, and C++ programs fail to start.  If
+every shared object is linked for immediate binding, @code{full} can be
+set explicitly:
+
+@example
+-*glibc.rtld.hardened=1
+-*glibc.rtld.require_relro=full
+@end example
+
+The default value of this tunable is @samp{0}, which does not set any of
+the tunables above.
+@end deftp
+
 @node POSIX Thread Tunables
 @section POSIX Thread Tunables
 @cindex pthread mutex tunables
