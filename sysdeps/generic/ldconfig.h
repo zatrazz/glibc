@@ -120,6 +120,10 @@ typedef void (*ldconfig_parse_config_cb) (char *line,
 void ldconfig_parse_config (const char *filename, char *opt_chroot,
 			    ldconfig_parse_config_cb cb);
 
+/* Maximum nesting depth of include directives in configuration files.
+   Deeper include directives are ignored.  */
+#define LDCONFIG_MAX_INCLUDE_DEPTH 64
+
 /* Prototypes for a few program-wide used functions.  */
 #include <programs/xmalloc.h>
 

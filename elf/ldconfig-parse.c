@@ -26,8 +26,67 @@
 #include <ctype.h>
 #include <stdio_ext.h>
 #include <libgen.h>
+#include <search.h>
 
 #include <ldconfig.h>
+
+/* Identity of a configuration file that has been parsed.  */
+struct parsed_file
+{
+  dev_t dev;
+  ino64_t ino;
+};
+
+/* The configuration files parsed by the current ldconfig_parse_config call.
+   Each file is parsed only once, which breaks include cycles and keeps a file
+   matched by several include directives from being parsed again for each.  */
+static void *parsed_files;
+
+/* Include nesting depth of the file being parsed, zero for the file
+   passed to ldconfig_parse_config.  */
+static unsigned int include_depth;
+
+static int
+parsed_file_compare (const void *left, const void *right)
+{
+  const struct parsed_file *l = left;
+  const struct parsed_file *r = right;
+  if (l->dev != r->dev)
+    return l->dev < r->dev ? -1 : 1;
+  if (l->ino != r->ino)
+    return l->ino < r->ino ? -1 : 1;
+  return 0;
+}
+
+/* Record FILE, opened from NAME, as parsed.  Return false if it should be
+   skipped, because it was already parsed or cannot be identified.  */
+static bool
+record_parsed_file (FILE *file, const char *name)
+{
+  struct stat st;
+  if (fstat (fileno (file), &st) != 0)
+    {
+      error (0, errno, _("Can't stat %s"), name);
+      return false;
+    }
+
+  struct parsed_file *entry = xmalloc (sizeof (*entry));
+  entry->dev = st.st_dev;
+  entry->ino = st.st_ino;
+  struct parsed_file **node = tsearch (entry, &parsed_files,
+				       parsed_file_compare);
+  if (node == NULL)
+    error (EXIT_FAILURE, 0, _("memory exhausted"));
+  if (*node != entry)
+    {
+      free (entry);
+      if (opt_verbose)
+	error (0, 0, _("Configuration file %s already parsed, ignoring it"),
+	       name);
+      return false;
+    }
+  return true;
+}
 
 static void
 parse_conf_include (const char *config_file, unsigned int lineno,
@@ -51,6 +110,10 @@ ldconfig_parse_config_1 (const char *filename, bool do_chroot,
 	called with the line and it's location.  Will also be called
 	with a NULL line at the start and end of each file, for
 	file-scoped config items.
+
+   Each file is parsed at most once, the first time it is reached.
+   Include directives nested deeper than LDCONFIG_MAX_INCLUDE_DEPTH
+   levels are ignored with a warning.
  */
 
 void
@@ -58,6 +121,8 @@ ldconfig_parse_config (const char *filename, char *opt_chroot,
 		       ldconfig_parse_config_cb callback)
 {
   ldconfig_parse_config_1 (filename, true, opt_chroot, callback);
+  tdestroy (parsed_files, free);
+  parsed_files = NULL;
 }
 
 static void
@@ -95,11 +160,19 @@ Warning: ignoring configuration file that cannot be opened: %s"),
       return;
     }
 
-  /* No threads use this stream.  */
-  __fsetlocking (file, FSETLOCKING_BYCALLER);
+  bool parse = record_parsed_file (file, canon);
 
   if (canon != filename)
     free ((char *) canon);
+
+  if (!parse)
+    {
+      fclose (file);
+      return;
+    }
+
+  /* No threads use this stream.  */
+  __fsetlocking (file, FSETLOCKING_BYCALLER);
 
   lineno = 0;
   do
@@ -151,6 +224,15 @@ parse_conf_include (const char *config_file, unsigned int lineno,
 		    bool do_chroot, const char *pattern, char *opt_chroot,
 		    ldconfig_parse_config_cb callback)
 {
+  /* Each nesting level keeps its file open, so bound the depth.  */
+  if (include_depth >= LDCONFIG_MAX_INCLUDE_DEPTH)
+    {
+      error (0, 0, _("%s:%u: include nesting deeper than %d levels, "
+		     "ignoring %s"),
+	     config_file, lineno, LDCONFIG_MAX_INCLUDE_DEPTH, pattern);
+      return;
+    }
+
   if (opt_chroot != NULL && pattern[0] != '/')
     error (EXIT_FAILURE, 0,
 	   _("need absolute file name for configuration file when using -r"));
@@ -180,8 +262,10 @@ parse_conf_include (const char *config_file, unsigned int lineno,
   switch (result)
     {
     case 0:
+      ++include_depth;
       for (size_t i = 0; i < gl.gl_pathc; ++i)
 	ldconfig_parse_config_1 (gl.gl_pathv[i], false, opt_chroot, callback);
+      --include_depth;
       globfree64 (&gl);
       break;
 

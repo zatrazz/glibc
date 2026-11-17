@@ -640,6 +640,11 @@ tests-execstack-special-yes = \
 endif # $(run-built-tests)
 endif
 endif
+ifeq (yes,$(use-ldconfig))
+tests += \
+  tst-ldconfig-include \
+  # tests
+endif
 ifeq ($(have-depaudit),yes)
 tests += \
   tst-audit14 \
@@ -3345,6 +3350,8 @@ $(objpfx)tst-rtld-list-diagnostics.out: tst-rtld-list-diagnostics.py \
 	$(evaluate-test)
 
 $(objpfx)tst-rtld-run-static.out: $(objpfx)ldconfig
+
+$(objpfx)tst-ldconfig-include.out: $(objpfx)ldconfig
 
 $(objpfx)tst-dl_find_object.out: \
   $(objpfx)tst-dl_find_object-mod1.so $(objpfx)tst-dl_find_object-mod2.so
