@@ -78,6 +78,12 @@ do_test (int argc, char *argv[])
   CHECK ("$[$@]", "3");
   CHECK ("\"$(($@))\"", "3");
 
+  /* The joined parameters are not a valid expression twice over.  */
+  {
+    wordexp_t we = { 0 };
+    TEST_COMPARE (wordexp ("$(($@ $@))", &we, 0), WRDE_SYNTAX);
+  }
+
   /* The word of a parameter expansion.  The joined value of an unquoted
      expansion is then subject to field splitting.  */
   unsetenv ("x");

@@ -670,6 +670,12 @@ eval_expr (char *expr, long int *result)
       else break;
     }
 
+  /* Anything left is an operator or operand that is not supported, or
+     an operand without an operator.  Ignoring it would silently give a
+     wrong result.  */
+  if (*expr != '\0')
+    return WRDE_SYNTAX;
+
   return 0;
 }
 

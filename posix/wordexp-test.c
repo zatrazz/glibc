@@ -152,6 +152,7 @@ struct test_case_struct
     { 0, NULL, "$((1 - 2)) $[1 - 2]", 0, 2, { "-1", "-1", }, IFS },
     { 0, NULL, "$((0-2147483647-1))", 0, 1, { "-2147483648", }, IFS },
     { 0, NULL, "$[0-2147483647-1]", 0, 1, { "-2147483648", }, IFS },
+    { 0, NULL, "$((  2 * ( 3 + 4 )  ))", 0, 1, { "14", }, IFS },
 
     /* Advanced parameter expansion */
     { 0, NULL, "${var:-bar}", 0, 1, { "bar", }, IFS },
@@ -247,6 +248,14 @@ struct test_case_struct
     { WRDE_SYNTAX, NULL, "$((2+))", 0, 0, { NULL, }, IFS },
     { WRDE_SYNTAX, NULL, "`", 0, 0, { NULL, }, IFS },
     { WRDE_SYNTAX, NULL, "$((010+4+))", 0, 0, { NULL }, IFS },
+    /* Unsupported operators and stray operands must not be ignored.  */
+    { WRDE_SYNTAX, NULL, "$((7%3))", 0, 0, { NULL }, IFS },
+    { WRDE_SYNTAX, NULL, "$((1<<2))", 0, 0, { NULL }, IFS },
+    { WRDE_SYNTAX, NULL, "$((1?2:3))", 0, 0, { NULL }, IFS },
+    { WRDE_SYNTAX, NULL, "$((1 2))", 0, 0, { NULL }, IFS },
+    { WRDE_SYNTAX, NULL, "$[1 2]", 0, 0, { NULL }, IFS },
+    { WRDE_SYNTAX, NULL, "$(((1 2)*3))", 0, 0, { NULL }, IFS },
+    { WRDE_SYNTAX, NULL, "$((08))", 0, 0, { NULL }, IFS },
 
     { WRDE_SYNTAX, NULL, "`\\", 0, 0, { NULL, }, IFS },     /* BZ 18042  */
     { WRDE_SYNTAX, NULL, "${", 0, 0, { NULL, }, IFS },      /* BZ 18043  */
