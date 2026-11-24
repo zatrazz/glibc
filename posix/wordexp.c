@@ -35,6 +35,7 @@
 #include <scratch_buffer.h>
 #include <_itoa.h>
 #include <assert.h>
+#include <intprops.h>
 
 /*
  * This is a recursive-descent-style word expansion routine.
@@ -672,6 +673,29 @@ eval_expr (char *expr, long int *result)
   return 0;
 }
 
+/* Append the decimal representation of the arithmetic expansion result
+   VALUE to WORD.  The magnitude is computed in unsigned arithmetic so
+   LONG_MIN does not overflow.  */
+static int
+w_addarith (char **word, size_t *word_length, size_t *max_length,
+	    long int value)
+{
+  char result[INT_BUFSIZE_BOUND (long int)];
+  char *end = &result[sizeof (result) - 1];
+  unsigned long int magnitude = value;
+
+  if (value < 0)
+    magnitude = -magnitude;
+
+  *end = '\0';
+  char *p = _itoa_word (magnitude, end, 10, 0);
+  if (value < 0)
+    *--p = '-';
+
+  *word = w_addstr (*word, word_length, max_length, p);
+  return *word != NULL ? 0 : WRDE_NOSPACE;
+}
+
 static int
 parse_arith (char **word, size_t *word_length, size_t *max_length,
 	     const char *words, size_t *offset, int flags, int bracket)
@@ -733,9 +757,7 @@ parse_arith (char **word, size_t *word_length, size_t *max_length,
 	case ')':
 	  if (--paren_depth == 0)
 	    {
-	      char result[21];	/* 21 = ceil(log10(2^64)) + 1 */
 	      long int numresult = 0;
-	      long long int convertme;
 
 	      if (bracket || words[1 + *offset] != ')')
 		{
@@ -752,24 +774,8 @@ parse_arith (char **word, size_t *word_length, size_t *max_length,
 		  return WRDE_SYNTAX;
 		}
 
-	      if (numresult < 0)
-		{
-		  convertme = -numresult;
-		  *word = w_addchar (*word, word_length, max_length, '-');
-		  if (!*word)
-		    {
-		      free (expr);
-		      return WRDE_NOSPACE;
-		    }
-		}
-	      else
-		convertme = numresult;
-
-	      result[20] = '\0';
-	      *word = w_addstr (*word, word_length, max_length,
-				_itoa (convertme, &result[20], 10, 0));
 	      free (expr);
-	      return *word ? 0 : WRDE_NOSPACE;
+	      return w_addarith (word, word_length, max_length, numresult);
 	    }
 	  expr = w_addchar (expr, &expr_length, &expr_maxlen, words[*offset]);
 	  if (expr == NULL)
@@ -780,7 +786,6 @@ parse_arith (char **word, size_t *word_length, size_t *max_length,
 	case ']':
 	  if (bracket && paren_depth == 1)
 	    {
-	      char result[21];	/* 21 = ceil(log10(2^64)) + 1 */
 	      long int numresult = 0;
 
 	      /* Go - evaluate. */
@@ -790,11 +795,8 @@ parse_arith (char **word, size_t *word_length, size_t *max_length,
 		  return WRDE_SYNTAX;
 		}
 
-	      result[20] = '\0';
-	      *word = w_addstr (*word, word_length, max_length,
-				_itoa_word (numresult, &result[20], 10, 0));
 	      free (expr);
-	      return *word ? 0 : WRDE_NOSPACE;
+	      return w_addarith (word, word_length, max_length, numresult);
 	    }
 
 	  free (expr);

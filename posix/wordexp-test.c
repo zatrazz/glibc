@@ -18,6 +18,7 @@
 #include <wordexp.h>
 #include <stdio.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <pwd.h>
 #include <stdlib.h>
 #include <string.h>
@@ -145,6 +146,12 @@ struct test_case_struct
     { 0, NULL, "$((-0x10+010))", 0, 1, { "-8" }, IFS },
     { 0, NULL, "$(())", 0, 1, { "0", }, IFS },
     { 0, NULL, "$[]", 0, 1, { "0", }, IFS },
+    { 0, NULL, "$[1-2]", 0, 1, { "-1", }, IFS },
+    { 0, NULL, "$[-1]", 0, 1, { "-1", }, IFS },
+    { 0, NULL, "\"$[2-3]\"", 0, 1, { "-1", }, IFS },
+    { 0, NULL, "$((1 - 2)) $[1 - 2]", 0, 2, { "-1", "-1", }, IFS },
+    { 0, NULL, "$((0-2147483647-1))", 0, 1, { "-2147483648", }, IFS },
+    { 0, NULL, "$[0-2147483647-1]", 0, 1, { "-2147483648", }, IFS },
 
     /* Advanced parameter expansion */
     { 0, NULL, "${var:-bar}", 0, 1, { "bar", }, IFS },
@@ -296,6 +303,31 @@ do_test (int argc, char *argv[])
 
   for (test = 0; test < array_length (test_case); test++)
     TEST_COMPARE (testit (&test_case[test]), 0);
+
+  /* Arithmetic expansion yields a signed long, including LONG_MIN
+     whose magnitude does not fit in a long (BZ 35041).  */
+  {
+    static const char *const delim[][2] = { { "$((", "))" }, { "$[", "]" } };
+    char words[64];
+    char result[32];
+
+    for (int i = 0; i < array_length (delim); i++)
+      {
+	snprintf (words, sizeof (words), "%s0-%ld-1%s", delim[i][0],
+		  LONG_MAX, delim[i][1]);
+	snprintf (result, sizeof (result), "%ld", LONG_MIN);
+	ts = (struct test_case_struct) { 0, NULL, words, 0, 1, { result, },
+					 IFS };
+	TEST_COMPARE (testit (&ts), 0);
+
+	snprintf (words, sizeof (words), "%s%ld%s", delim[i][0], LONG_MAX,
+		  delim[i][1]);
+	snprintf (result, sizeof (result), "%ld", LONG_MAX);
+	ts = (struct test_case_struct) { 0, NULL, words, 0, 1, { result, },
+					 IFS };
+	TEST_COMPARE (testit (&ts), 0);
+      }
+  }
 
   /* Tilde-expansion tests. */
   pw = getpwnam ("root");
