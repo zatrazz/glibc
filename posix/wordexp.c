@@ -1455,8 +1455,12 @@ envsubst:
 	  free (pattern);
 	  return *word ? 0 : WRDE_NOSPACE;
 	}
-      /* Is it `$*' or `$@' (unquoted) ? */
-      else if (*env == '*' || (*env == '@' && !quoted))
+      /* Is it `$*' or `$@' (unquoted) ?  A quoted `$@' can only
+	 generate separate fields when there is a word list to add them
+	 to.  There is none where no field splitting is done (arithmetic
+	 expansion and the word of a parameter expansion, where PWORDEXP
+	 is NULL), so join the parameters as for `$*'.  */
+      else if (*env == '*' || (*env == '@' && (!quoted || pwordexp == NULL)))
 	{
 	  size_t plist_len = 0;
 	  int p;
@@ -1483,7 +1487,7 @@ envsubst:
       else
 	{
 	  /* Must be a quoted `$@' */
-	  assert (*env == '@' && quoted);
+	  assert (*env == '@' && quoted && pwordexp != NULL);
 
 	  /* Each parameter is a separate word ("$@") */
 	  if (__libc_argc == 2)

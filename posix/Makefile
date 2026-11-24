@@ -332,6 +332,7 @@ tests := \
   tst-wait4 \
   tst-waitid \
   tst-wordexp-append \
+  tst-wordexp-args \
   tst-wordexp-noargs \
   tst-wordexp-nocmd \
   tst-wordexp-reuse \
@@ -807,6 +808,7 @@ $(objpfx)posix-conf-vars-def.h: $(..)scripts/gen-posix-conf-vars.awk \
 	$(AWK) -f $(filter-out Makefile, $^) > $@.tmp
 	mv -f $@.tmp $@
 
+tst-wordexp-args-ARGS = 1 + 2
 tst-wordexp-reuse-ENV += MALLOC_TRACE=$(objpfx)tst-wordexp-reuse.mtrace \
 			 LD_PRELOAD=$(common-objpfx)/malloc/libc_malloc_debug.so
 
