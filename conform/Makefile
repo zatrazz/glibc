@@ -400,6 +400,15 @@ test-xfail-XOPEN2K/ndbm.h/conform = yes
 test-xfail-XOPEN2K8/ndbm.h/conform = yes
 test-xfail-XOPEN2K24/ndbm.h/conform = yes
 
+# Clang uses its own <tgmath.h>, which relies on
+# __attribute__ ((__overloadable__)), while conformtest.py compiles the
+# test programs with -D__attribute__(x)=.
+ifeq ($(have-test-clang),yes)
+$(foreach std,$(conformtest-standards),\
+  $(if $(filter tgmath.h,$(conformtest-headers-$(std))),\
+    $(eval test-xfail-$(std)/tgmath.h/conform = yes)))
+endif
+
 conformtest-cc-flags =  -I../include $(+sysdep-includes) $(sysincludes) -I.. $(no-file-offset-bits-source) $(no-time-bits-source)
 # conformtest-xfail-conds may be set by a sysdeps Makefile fragment to
 # a list of conditions that are considered to be true when encountered
