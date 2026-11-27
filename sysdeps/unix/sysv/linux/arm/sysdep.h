@@ -362,6 +362,7 @@ __local_syscall_error:						\
 #define HAVE_CLOCK_GETTIME_VSYSCALL	"__vdso_clock_gettime"
 #define HAVE_CLOCK_GETTIME64_VSYSCALL	"__vdso_clock_gettime64"
 #define HAVE_GETTIMEOFDAY_VSYSCALL	"__vdso_gettimeofday"
+#define HAVE_CLOCK_GETRES64_VSYSCALL	"__vdso_clock_getres_time64"
 #define HAVE_CLONE3_WRAPPER		1
 
 #define LOAD_ARGS_0()
