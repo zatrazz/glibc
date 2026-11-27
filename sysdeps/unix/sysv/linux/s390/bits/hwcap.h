@@ -55,3 +55,4 @@
 #define HWCAP_S390_NNPA         1048576
 #define HWCAP_S390_PCI_MIO      2097152
 #define HWCAP_S390_SIE          4194304
+#define HWCAP_S390_SAE          8388608
