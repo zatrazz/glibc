@@ -272,6 +272,8 @@ enum fsconfig_command
 #endif
 #define OPEN_TREE_NAMESPACE (1 << 1) /* Clone the target tree into a new mount
 					namespace */
+#define OPEN_TREE_DROP_MNTNS_MOUNTS (1 << 2) /* Drop mntns mounts from the
+						clone */
 #ifndef O_CLOEXEC
 # include <bits/cloexec.h>
 # define O_CLOEXEC __O_CLOEXEC
