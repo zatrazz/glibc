@@ -208,7 +208,7 @@ def tokenize_c(file_contents, reporter):
         # $ and @ appear in macros defined by headers intended to be
         # included from assembly language, e.g. sysdeps/mips/sys/asm.h.
         if kind == "OTHER" and directive != "define":
-            self.error(tok, "stray {!r} in program")
+            reporter.error(tok, "stray {!r} in program")
 
         yield tok
         pos = mo.end()
