@@ -19,6 +19,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <gconv.h>
+#include <stdckdint.h>
 #include <uchar.h>
 #include <wcsmbsload.h>
 
@@ -88,13 +89,17 @@ mbrtoc16 (char16_t *pc16, const char *s, size_t n, mbstate_t *ps)
 
   /* Do a normal conversion.  */
   inbuf = (const unsigned char *) s;
-  endbuf = inbuf + n;
-  if (__glibc_unlikely (endbuf < inbuf))
+  /* Clamp the end of the input to the end of the address space.
+     Pointer arithmetic must not wrap, so check on integers.  */
+  uintptr_t end;
+  if (__glibc_unlikely (ckd_add (&end, (uintptr_t) inbuf, n)))
     {
       endbuf = (const unsigned char *) ~(uintptr_t) 0;
       if (endbuf == inbuf)
 	goto ilseq;
     }
+  else
+    endbuf = inbuf + n;
   __gconv_fct fct = fcts->towc->__fct;
   if (fcts->towc->__shlib_handle != NULL)
     PTR_DEMANGLE (fct);
