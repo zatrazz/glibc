@@ -59,7 +59,7 @@ try (const char *service, int family, int flags)
     {
     case 0:
       freeaddrinfo (ai);
-      /* Fall through.  */
+      [[fallthrough]];
     case EAI_AGAIN:
     case EAI_NONAME:
       printf ("SUCCESS getaddrinfo(service=%s, family=%d, flags=%d): %s: %m\n",
