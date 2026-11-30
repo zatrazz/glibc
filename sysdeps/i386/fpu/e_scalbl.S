@@ -58,6 +58,11 @@ ENTRY(__ieee754_scalbl)
 	LOAD_PIC_REG (cx)
 #endif
 	fnstsw
+	/* If x is a NaN, add the arguments to raise "invalid" for sNaN.  */
+	movl	%eax, %edx
+	andl	$0x4500, %edx
+	cmpl	$0x0100, %edx
+	je	2f
 	movl	12(%esp), %edx
 	shrl	$5, %eax
 	fstp	%st
