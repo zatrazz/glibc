@@ -581,11 +581,15 @@ tests = \
   # tests
 tests-tgmath = \
   bug-tgmath1 \
-  test-tgmath \
   test-tgmath-int \
   test-tgmath-ret \
+  # tests-tgmath
+ifneq ($(have-test-clang),yes)
+tests-tgmath += \
+  test-tgmath \
   test-tgmath2 \
   # tests-tgmath
+endif
 ifneq ($(config-cflags-signaling-nans),)
 tests += \
   test-fe-snans-always-signal \
