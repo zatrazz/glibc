@@ -27,6 +27,12 @@ import tempfile
 
 import glibcconform
 
+# Make available glibc Python modules.
+sys.path.append(os.path.join(
+    os.path.dirname(os.path.realpath(__file__)), os.path.pardir, 'scripts'))
+
+import glibcpp
+
 
 class CompileSubTest(object):
     """A compilation subtest."""
@@ -427,6 +433,10 @@ class HeaderTests(object):
         else:
             raise ValueError('bad identifier: %s' % name)
 
+    def error(self, token, message):
+        """Report a tokenizer error in the namespace test output."""
+        print('    Tokenizer error: %s: %s' % (message, token.text))
+
     def check_token(self, bad_tokens, token):
         """Check whether an identifier token is allowed, and record it in
         bad_tokens if not.
@@ -651,16 +661,18 @@ class HeaderTests(object):
                 if match:
                     bad_tokens.discard(match.group(1))
                     continue
-                # Tokenize the line and check identifiers found.  The
-                # handling of strings and character constants does not
-                # allow for escaped quotes, and hex floats may be
-                # wrongly split into tokens including identifiers, but
-                # this is sufficient in practice.
-                line = re.sub(r'(?:\bL)?(?:"[^"]*"|\'[^\']*\')', '', line)
-                line = line.strip()
-                for token in re.split(r'[^A-Za-z0-9_]+', line):
-                    if re.match(r'[A-Za-z_]', token):
-                        self.check_token(bad_tokens, token)
+                # Tokenize the line and check identifiers found.  An
+                # identifier directly followed by a string literal or
+                # character constant is its encoding prefix.
+                tokens = list(glibcpp.tokenize_c(line, self))
+                for i, tok in enumerate(tokens):
+                    if tok.kind != 'IDENT':
+                        continue
+                    if (tok.text in ('L', 'u', 'U', 'u8')
+                        and i + 1 < len(tokens)
+                        and tokens[i + 1].kind in ('STRING', 'CHARCONST')):
+                        continue
+                    self.check_token(bad_tokens, tok.text)
         if bad_tokens:
             for token in sorted(bad_tokens):
                 print('    Namespace violation: "%s"' % token)
