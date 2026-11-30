@@ -405,10 +405,15 @@ class HeaderTests(object):
         self.xfail_str = xfail
         self.cflags_namespace = ('%s -fno-builtin %s -D_ISOMAC'
                                  % (flags, glibcconform.CFLAGS[standard]))
-        # When compiling the conformance test programs, use of
+        # When compiling the conformance test programs with GCC, use of
         # __attribute__ in headers is disabled because of attributes
-        # that affect the types of functions as seen by typeof.
-        self.cflags = "%s '-D__attribute__(x)='" % self.cflags_namespace
+        # (such as const and noreturn) that affect the types of
+        # functions as seen by typeof.  Clang does not make these
+        # attributes part of the function type, and its <tgmath.h>
+        # requires the overloadable attribute.
+        self.cflags = self.cflags_namespace
+        if not self.cc_is_clang():
+            self.cflags += " '-D__attribute__(x)='"
         self.tests = []
         self.allow = set()
         self.allow_fnmatch = set()
@@ -418,6 +423,13 @@ class HeaderTests(object):
         self.skipped = 0
         self.errors = 0
         self.xerrors = 0
+
+    def cc_is_clang(self):
+        """Return whether the compiler is Clang."""
+        cmd = '%s %s -E -dM -x c /dev/null' % (self.cc, self.flags)
+        macros = subprocess.check_output(cmd, shell=True,
+                                         universal_newlines=True)
+        return re.search(r'^#define __clang__ ', macros, re.M) is not None
 
     def add_allow(self, name, pattern_ok):
         """Add an identifier as an allowed token for this header.
