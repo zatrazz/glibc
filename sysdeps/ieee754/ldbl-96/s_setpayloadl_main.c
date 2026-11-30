@@ -43,9 +43,11 @@ FUNC (long double *x, long double payload)
       return 1;
     }
   int shift = BIAS + EXPLICIT_MANT_DIG - exponent;
-  if (shift < 32
-      ? (lx & ((1U << shift) - 1)) != 0
-      : (lx != 0 || (hx & ((1U << (shift - 32)) - 1)) != 0))
+  /* A zero payload is an integer, and SHIFT is out of range for it.  */
+  if (exponent != 0
+      && (shift < 32
+	  ? (lx & ((1U << shift) - 1)) != 0
+	  : (lx != 0 || (hx & ((1U << (shift - 32)) - 1)) != 0)))
     {
       SET_LDOUBLE_WORDS (*x, 0, 0, 0);
       return 1;
