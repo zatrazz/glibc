@@ -107,6 +107,7 @@ reclaim_stacks (void)
 	{
 	  /* This marks the stack as free.  */
 	  curp->tid = 0;
+	  curp->joinstate = THREAD_STATE_EXITED;
 
 	  /* Account for the size of the stack.  */
 	  GL (dl_stack_cache_actsize) += curp->stackblock_size;
