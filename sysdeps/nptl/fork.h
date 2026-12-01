@@ -144,6 +144,15 @@ reclaim_stacks (void)
 	call_function_static_weak (__getrandom_reset_state, curp);
     }
 
+  /* Reset all in-flight detached threads as freed, since kernel will only
+     set the 'joinstate' once they finish.  */
+  list_for_each (runp, &GL (dl_stack_cache))
+    {
+      struct pthread *curp = list_entry (runp, struct pthread, list);
+      curp->tid = 0;
+      curp->joinstate = THREAD_STATE_EXITED;
+    }
+
   /* Add the stack of all running threads to the cache.  */
   list_splice (&GL (dl_stack_used), &GL (dl_stack_cache));
 
