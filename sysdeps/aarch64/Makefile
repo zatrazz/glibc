@@ -29,6 +29,10 @@ $(objpfx)tst-audit27: $(objpfx)tst-audit27mod.so \
 $(objpfx)tst-audit27mod.so: $(libsupport)
 LDFLAGS-tst-audit27 += -Wl,-z,lazy
 tst-audit27-ENV = LD_AUDIT=$(objpfx)tst-auditmod27.so
+
+ifeq (no,$(have-test-mtls-traditional))
+tests-unsupported += tst-tls23
+endif
 endif
 
 ifeq ($(subdir),elf)
