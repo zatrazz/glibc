@@ -788,7 +788,7 @@ $(inst_libexecdir)/getconf: $(inst_bindir)/getconf \
 	done < $(objpfx)getconf.speclist
 
 $(objpfx)getconf.speclist: getconf-speclist.c posix-envs.def
-	$(compile.c) -E -o - \
+	$(CC) $(CFLAGS) $(CPPFLAGS) -E $< -o - \
 	    | sed -n -e '/@@@PRESENT_/s/@@@PRESENT_//p' > $@.new
 	mv -f $@.new $@
 
