@@ -185,7 +185,7 @@ _dl_tlsdesc_dynamic:
 	cfi_restore_state
 # define NSAVEXREGPAIRS 8
 	stp	x29, x30, [sp,#-16*NSAVEXREGPAIRS]!
-	cfi_adjust_cfa_offset (16*NSAVEXREGPAIRS)
+	cfi_def_cfa_offset (32 + 16*NSAVEXREGPAIRS)
 	cfi_rel_offset (x29, 0)
 	cfi_rel_offset (x30, 8)
 	mov	x29, sp
