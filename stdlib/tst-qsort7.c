@@ -17,9 +17,11 @@
    <http://www.gnu.org/licenses/>.  */
 
 #include <array_length.h>
+#include <gnu/lib-names.h>
 #include <mcheck.h>
 #include <stdlib.h>
 #include <support/check.h>
+#include <support/xdlfcn.h>
 #include <support/xthread.h>
 #include <unistd.h>
 
@@ -59,6 +61,13 @@ tf (void *tf)
 static int
 do_test (void)
 {
+#ifdef HAVE_CC_WITH_LIBUNWIND
+  /* The thread cancellation loads libunwind, which might be linked with
+     -z nodelete and thus not unloaded at exit.  Load it before enabling the
+     malloc trace, so that its allocations are not reported as leaks.  */
+  xdlopen (LIBUNWIND_SO, RTLD_NOW);
+#endif
+
   mtrace ();
 
   xpthread_barrier_init (&b, NULL, 2);
