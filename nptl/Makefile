@@ -598,6 +598,12 @@ tests-unsupported += \
   tst-thread-exit-clobber \
   # tests-unsupported
 endif
+ifeq (-lc++,$(cxx-stdlib-name))
+tests-unsupported += \
+  tst-cancel24 \
+  tst-cancel24-static \
+  # tests-unsupported
+endif
 # These tests require a C++ compiler and runtime with thread_local support.
 ifneq ($(have-cxx-thread_local),yes)
 tests-unsupported += tst-thread_local1
