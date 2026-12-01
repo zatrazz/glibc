@@ -746,14 +746,30 @@ libc.so-gnulib := $(libgcc-name)
 endif
 +preinit = $(addprefix $(csu-objpfx),crti.o)
 +postinit = $(addprefix $(csu-objpfx),crtn.o)
-+prector = `$(CC) $(sysdep-LDFLAGS) --print-file-name=crtbegin.o`
-+postctor = `$(CC) $(sysdep-LDFLAGS) --print-file-name=crtend.o`
+# The constructor and destructor objects of the compiler runtime library:
+# libgcc has variants for PIE and static programs, while compiler-rt
+# provides a single pair for all of them.
+ifeq (-lclang_rt.builtins,$(libgcc-name))
+crtbegin-name = clang_rt.crtbegin
+crtbeginS-name = clang_rt.crtbegin
+crtbeginT-name = clang_rt.crtbegin
+crtend-name = clang_rt.crtend
+crtendS-name = clang_rt.crtend
+else
+crtbegin-name = crtbegin
+crtbeginS-name = crtbeginS
+crtbeginT-name = crtbeginT
+crtend-name = crtend
+crtendS-name = crtendS
+endif
++prector = `$(CC) $(sysdep-LDFLAGS) --print-file-name=$(crtbegin-name).o`
++postctor = `$(CC) $(sysdep-LDFLAGS) --print-file-name=$(crtend-name).o`
 # Variants of the two previous definitions for linking PIE programs.
-+prectorS = `$(CC) $(sysdep-LDFLAGS) --print-file-name=crtbeginS.o`
-+postctorS = `$(CC) $(sysdep-LDFLAGS) --print-file-name=crtendS.o`
++prectorS = `$(CC) $(sysdep-LDFLAGS) --print-file-name=$(crtbeginS-name).o`
++postctorS = `$(CC) $(sysdep-LDFLAGS) --print-file-name=$(crtendS-name).o`
 # Variants of the two previous definitions for statically linking programs.
-static-prector = `$(CC) $(sysdep-LDFLAGS) --print-file-name=crtbeginT.o`
-static-postctor = `$(CC) $(sysdep-LDFLAGS) --print-file-name=crtend.o`
+static-prector = `$(CC) $(sysdep-LDFLAGS) --print-file-name=$(crtbeginT-name).o`
+static-postctor = `$(CC) $(sysdep-LDFLAGS) --print-file-name=$(crtend-name).o`
 ifeq (yes,$(enable-static-pie))
 # Static PIE must use PIE variants.
 +prectorT = $(if $($(@F)-no-pie),$(static-prector),$(+prectorS))
