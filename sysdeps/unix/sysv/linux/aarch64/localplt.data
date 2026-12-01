@@ -7,5 +7,6 @@ libc.so: malloc
 libc.so: realloc
 libm.so: matherr
 # If outline atomics are used, libgcc (built outside of glibc) may
-# call __getauxval using the PLT.
+# call __getauxval using the PLT, and compiler-rt getauxval.
 libc.so: __getauxval ?
+libc.so: getauxval ?
