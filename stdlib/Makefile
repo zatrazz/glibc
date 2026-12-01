@@ -464,9 +464,9 @@ CFLAGS-tst-memalignment.c += -fno-builtin
 
 ifeq ($(have-cxx-thread_local),yes)
 CFLAGS-tst-quick_exit.o = -std=c++11
-LDLIBS-tst-quick_exit = -lstdc++
+LDLIBS-tst-quick_exit = $(cxx-stdlib-name)
 CFLAGS-tst-thread-quick_exit.o = -std=c++11
-LDLIBS-tst-thread-quick_exit = -lstdc++
+LDLIBS-tst-thread-quick_exit = $(cxx-stdlib-name)
 $(objpfx)tst-thread-quick_exit: $(shared-thread-library)
 else
 tests-unsupported += \

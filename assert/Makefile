@@ -56,11 +56,11 @@ CFLAGS-test-assert-gnu99.c += -std=gnu99
 
 ifeq ($(have-cxx-thread_local),yes)
 CFLAGS-test-assert-c++-variadic.o = $(test-config-cxxflags-stdcxx26)
-LDLIBS-test-assert-c++-variadic = -lstdc++
+LDLIBS-test-assert-c++-variadic = $(cxx-stdlib-name)
 CFLAGS-tst-assert-c++.o = -std=c++11
-LDLIBS-tst-assert-c++ = -lstdc++
+LDLIBS-tst-assert-c++ = $(cxx-stdlib-name)
 CFLAGS-tst-assert-g++.o = -std=gnu++11
-LDLIBS-tst-assert-g++ = -lstdc++
+LDLIBS-tst-assert-g++ = $(cxx-stdlib-name)
 else
 tests-unsupported += \
   test-assert-c++-variadic \

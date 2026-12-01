@@ -525,7 +525,7 @@ tests += \
   # tests
 endif
 
-LDLIBS-tst-once5 = -lstdc++
+LDLIBS-tst-once5 = $(cxx-stdlib-name)
 ifeq (,$(CXX))
 # This test requires a C++ compiler and runtime.
 tests-unsupported += tst-once5

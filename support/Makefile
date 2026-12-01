@@ -324,7 +324,7 @@ LDLIBS-links-dso-program-c += $(libgcc_s) $(libunwind)
 endif
 else
 LINKS_DSO_PROGRAM = links-dso-program
-LDLIBS-links-dso-program = -lstdc++ $(gnulib) $(libgcc_s) $(libunwind)
+LDLIBS-links-dso-program = $(cxx-stdlib-name) $(gnulib) $(libgcc_s) $(libunwind)
 endif
 
 ifeq (yes,$(have-selinux))

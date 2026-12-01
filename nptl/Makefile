@@ -260,11 +260,11 @@ CFLAGS-sem_clockwait.c = -fexceptions -fasynchronous-unwind-tables
 CFLAGS-futex-internal.c += -fexceptions -fasynchronous-unwind-tables
 
 CFLAGS-tst-thread_local1.o = -std=gnu++11
-LDLIBS-tst-thread_local1 = -lstdc++
+LDLIBS-tst-thread_local1 = $(cxx-stdlib-name)
 CFLAGS-tst-thread-exit-clobber.o = -std=gnu++11
-LDLIBS-tst-thread-exit-clobber = -lstdc++
+LDLIBS-tst-thread-exit-clobber = $(cxx-stdlib-name)
 CFLAGS-tst-minstack-throw.o = -std=gnu++11
-LDLIBS-tst-minstack-throw = -lstdc++
+LDLIBS-tst-minstack-throw = $(cxx-stdlib-name)
 LDLIBS-tst-dl-debug-tid = $(libdl)
 
 tests = \
@@ -690,7 +690,7 @@ $(objpfx)tst-tls6.out: tst-tls6.sh $(objpfx)tst-tls5 \
 	$(evaluate-test)
 endif
 
-LDLIBS-tst-cancel24 = -Wl,--no-as-needed -lstdc++
+LDLIBS-tst-cancel24 = -Wl,--no-as-needed $(cxx-stdlib-name)
 LDLIBS-tst-cancel24-static = $(LDLIBS-tst-cancel24)
 
 ifeq ($(build-shared),yes)

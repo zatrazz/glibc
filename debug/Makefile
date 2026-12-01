@@ -269,7 +269,7 @@ $(foreach e,$(chk-extensions), \
 tests-all-time64-chk += $(tests-c-time64-chk) $(tests-cc-time64-chk)
 
 define link-cc
-LDLIBS-$(1) = -lstdc++
+LDLIBS-$(1) = $(cxx-stdlib-name)
 endef
 $(foreach t,$(tests-cc-def-chk), $(eval $(call link-cc,$(t))))
 $(foreach t,$(tests-cc-time64-chk), $(eval $(call link-cc,$(t))))

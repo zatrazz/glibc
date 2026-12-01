@@ -103,16 +103,22 @@ $(objpfx)check-installed-headers-c.out: $(+cih-c-iouts)
 ifneq "$(CXX)" ""
 # If a C++ compiler is available, also test that they can be compiled
 # in isolation as C++.
+# The libc++ wrappers for the C headers require GNU extensions (such as
+# strtof_l) that the checked feature test macros may not enable.  And in
+# C++98 mode libc++ defines har16_t and char32_t as uchar.h does. So the
+# headers are checked without libc++ ones (only -nostdinc++ is kept).
 tests-special += $(objpfx)check-installed-headers-cxx.out
 libof-check-installed-headers-cxx := testsuite
 +cih-cxx-iouts := $(patsubst %,$(objpfx)check-installed-headers-cxx/%.iout,\
 			     $(headers))
++cih-cxxflags = $(filter-out -std=% $(filter -I%,$(cxx-stdlib-includes)),\
+			     $(CXXFLAGS))
 $(+cih-cxx-iouts): $(objpfx)check-installed-headers-cxx/%.iout: \
     $(..)scripts/check-installed-headers.sh $(headers)
 	$(make-target-directory)
 	($(SHELL) $(..)scripts/check-installed-headers.sh c++ $(supported-fortify) \
 	   "$(CXX) $(test-config-cxxflags-finput-charset-ascii) \
-	      $(filter-out -std=%,$(CXXFLAGS)) -D_ISOMAC $(+includes)" \
+	      $(+cih-cxxflags) -D_ISOMAC $(+includes)" \
 	   $*; echo $$? > $@-ret) > $@T; \
 	mv -f $@T $@
 $(objpfx)check-installed-headers-cxx.out: $(+cih-cxx-iouts)

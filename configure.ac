@@ -1113,6 +1113,45 @@ AC_SUBST(CXX_CSTDLIB_HEADER)
 AC_SUBST(CXX_CMATH_HEADER)
 AC_SUBST(CXX_BITS_STD_ABS_H)
 
+# Check which C++ standard library $CXX uses (for the C++ tests). The libc++
+# wraps the C library headers, so its header directories must be searched
+# before the glibc ones.  Since a -I option for a system include directory
+# is ignored, remove the C++ standard library directories with -nostdinc++
+# and add them back with -I.
+cxx_stdlib_name=-lstdc++
+cxx_stdlib_includes=
+if test -n "$CXX"; then
+  AC_CACHE_CHECK([whether $CXX uses libc++], libc_cv_cxx_libcxx, [dnl
+    if echo '#include <cstddef>' | $CXX -dM -E -x c++ - 2>/dev/null \
+       | grep -q '_LIBCPP_VERSION'; then
+      libc_cv_cxx_libcxx=yes
+    else
+      libc_cv_cxx_libcxx=no
+    fi])
+  if test $libc_cv_cxx_libcxx = yes; then
+    AC_CACHE_CHECK([for the libc++ header directories],
+		   libc_cv_cxx_libcxx_includes, [dnl
+      libc_cv_cxx_libcxx_includes=-nostdinc++
+      # The three sed expressions:
+      # 1. 1,/^#include <\.\.\.>/d deletes everything up to and including the
+      #    #include <...> line. That drops the driver and cc1 command lines and
+      #    the (empty) quote list.
+      # 2. /^End of search/q stops at the end of the list.
+      # 3. s/^ \(\/.*\/c++\/v1\)$/\1/p prints only entries that are absolute paths
+      #    ending in /c++/v1. The libc++ always installs its headers under c++/v1,
+      #    regardless of ABI version.
+      for d in `$CXX -v -E -x c++ /dev/null -o /dev/null 2>&1 \
+		| sed -n -e '1,/^#include <\.\.\.>/d' -e '/^End of search/q' \
+			 -e 's/^ \(\/.*\/c++\/v1\)$/\1/p'`; do
+	libc_cv_cxx_libcxx_includes="$libc_cv_cxx_libcxx_includes -I$d"
+      done])
+    cxx_stdlib_name=-lc++
+    cxx_stdlib_includes=$libc_cv_cxx_libcxx_includes
+  fi
+fi
+LIBC_CONFIG_VAR([cxx-stdlib-name], [$cxx_stdlib_name])
+LIBC_CONFIG_VAR([cxx-stdlib-includes], [$cxx_stdlib_includes])
+
 # Test if LD_LIBRARY_PATH contains the notation for the current directory
 # since this would lead to problems installing/building glibc.
 # LD_LIBRARY_PATH contains the current directory if one of the following
