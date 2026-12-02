@@ -20,7 +20,6 @@
 #include <stdlib.h>
 #include <support/check.h>
 
-#if __GNUC_PREREQ (5, 0)
 const struct tm tm0 =
   {
     .tm_year = 70,
@@ -108,12 +107,3 @@ do_test (void)
 }
 
 #include <support/test-driver.c>
-#else
-#include <support/test-driver.h>
-
-int
-main (void)
-{
-  return EXIT_UNSUPPORTED;
-}
-#endif
