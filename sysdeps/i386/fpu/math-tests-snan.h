@@ -28,12 +28,6 @@
 #define SNAN_TESTS_double	0
 #define SNAN_TESTS_long_double	1
 
-/* Before GCC 7, there is no built-in function to provide a __float128
-   sNaN, so most sNaN tests for this type cannot work.  */
-#if __GNUC_PREREQ (7, 0)
-# define SNAN_TESTS_float128	1
-#else
-# define SNAN_TESTS_float128	0
-#endif
+#define SNAN_TESTS_float128	1
 
 #endif /* math-tests-snan.h.  */
