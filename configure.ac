@@ -1910,8 +1910,9 @@ struct S
 thread_local S s;
 S * get () { return &s; }
 
-// libstdc++ support.
-#ifndef _GLIBCXX_HAVE___CXA_THREAD_ATEXIT_IMPL
+// Either libstdc++ or libc++ whose libc++abi calls
+// __cxa_thread_atexit_impl when the C library provides it.
+#if !defined _GLIBCXX_HAVE___CXA_THREAD_ATEXIT_IMPL && !defined _LIBCPP_VERSION
 #error __cxa_thread_atexit_impl not supported
 #endif
 ])],
