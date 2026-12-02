@@ -20,12 +20,17 @@
    does not disable the asserts we want to test.  */
 #undef NDEBUG
 #include <assert.h>
+#include <libc-diag.h>
 
-#if __GNUC_PREREQ (5, 0)
 template <typename> struct is_void { static const bool value = false; };
 template <> struct is_void <void> { static const bool value = true; };
 
+/* clang warns that __PRETTY_FUNCTION__, which assert uses for the function
+   name, is only valid inside a function.  */
+DIAG_PUSH_NEEDS_COMMENT_CLANG;
+DIAG_IGNORE_NEEDS_COMMENT_CLANG (18, "-Wpredefined-identifier-outside-function");
 static_assert(is_void <decltype (assert (""))>::value, "type is void");
+DIAG_POP_NEEDS_COMMENT_CLANG;
 
 /* The C++ standard requires that if the assert argument is a constant
    subexpression, then the assert itself is one, too.  */
@@ -113,15 +118,5 @@ do_test ()
 #include <assert.h>
 
 static_assert(is_void <decltype (assert (""))>::value, "type is void with NDEBUG");
-
-#else
-#include <support/test-driver.h>
-
-static int
-do_test ()
-{
-  return EXIT_UNSUPPORTED;
-}
-#endif
 
 #include <support/test-driver.c>
