@@ -48,6 +48,7 @@ extra-objs = $(nscd-modules:=.o)
 
 tests-container += \
   tst-nscd-basic \
+  tst-nscd-netgroup \
   # tests-container
 endif
 

@@ -19,6 +19,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/param.h>
 #include <not-cancel.h>
 
 #include "nscd-client.h"
@@ -59,6 +60,10 @@ __nscd_setnetgrent (const char *group, struct __netgrent *datap)
   char *respdata = NULL;
   int retval = -1;
   netgroup_response_header netgroup_resp;
+  /* Result data in the mapping, and the number of bytes that the
+     record has room for.  */
+  const char *mapdata = NULL;
+  size_t maplen = 0;
 
   if (mapped != NO_MAPPING)
     {
@@ -67,20 +72,27 @@ __nscd_setnetgrent (const char *group, struct __netgrent *datap)
 						    sizeof netgroup_resp);
       if (found != NULL)
 	{
-	  respdata = (char *) (&found->data[0].netgroupdata + 1);
+	  mapdata = (const char *) (&found->data[0].netgroupdata + 1);
 	  netgroup_resp = found->data[0].netgroupdata;
-	  /* Now check if we can trust pw_resp fields.  If GC is
+	  size_t recsize = found->recsize;
+	  /* Now check if we can trust netgroup_resp fields.  If GC is
 	     in progress, it can contain anything.  */
 	  if (mapped->head->gc_cycle != gc_cycle)
 	    {
 	      retval = -2;
 	      goto out;
 	    }
+
+	  /* __nscd_cache_search checked that the response header is
+	     within the mapping.  */
+	  size_t avail = mapped->data + mapped->datasize - mapdata;
+	  if (recsize >= sizeof netgroup_resp)
+	    maplen = MIN (recsize - sizeof netgroup_resp, avail);
 	}
     }
 
   int sock = -1;
-  if (respdata == NULL)
+  if (mapdata == NULL)
     {
       sock = __nscd_open_socket (group, group_len, GETNETGRENT,
 				 &netgroup_resp, sizeof (netgroup_resp));
@@ -96,29 +108,26 @@ __nscd_setnetgrent (const char *group, struct __netgrent *datap)
     {
       size_t datalen = netgroup_resp.result_len;
 
-      /* If we do not have to read the data here it comes from the
-	 mapped data and does not have to be freed.  */
+      /* This check only affects the case where the data comes from
+	 the mapped cache.  */
+      if (mapdata != NULL && datalen > maplen)
+	goto out;
+
+      respdata = malloc (datalen);
       if (respdata == NULL)
+	goto out_close;
+
+      if (mapdata != NULL)
+	/* nscd can change or remove the record at any time, so the
+	   enumeration cannot use the mapping directly (bug 33582).  The
+	   GC cycle check below validates the copy.  */
+	memcpy (respdata, mapdata, datalen);
+      else if ((size_t) __readall (sock, respdata, datalen) != datalen)
 	{
-	  /* The data will come via the socket.  */
-	  respdata = malloc (datalen);
-	  if (respdata == NULL)
-	    goto out_close;
-
-	  if ((size_t) __readall (sock, respdata, datalen) != datalen)
-	    {
-	      free (respdata);
-	      goto out_close;
-	    }
+	  free (respdata);
+	  respdata = NULL;
+	  goto out_close;
 	}
-
-      datap->data = respdata;
-      datap->data_size = datalen;
-      datap->cursor = respdata;
-      datap->first = 1;
-      datap->nip = (nss_action_list) -1l;
-      datap->known_groups = NULL;
-      datap->needed_groups = NULL;
 
       retval = 1;
     }
@@ -146,6 +155,9 @@ __nscd_setnetgrent (const char *group, struct __netgrent *datap)
       /* When we come here this means there has been a GC cycle while we
 	 were looking for the data.  This means the data might have been
 	 inconsistent.  Retry if possible.  */
+      free (respdata);
+      respdata = NULL;
+
       if ((gc_cycle & 1) != 0 || ++nretries == 5 || retval == -1)
 	{
 	  /* nscd is just running gc now.  Disable using the mapping.  */
@@ -156,6 +168,19 @@ __nscd_setnetgrent (const char *group, struct __netgrent *datap)
 
       if (retval != -1)
 	goto retry;
+    }
+
+  /* Only record the result once it is known to be consistent.  The
+     caller has released the previous enumeration state.  */
+  if (retval == 1)
+    {
+      datap->data = respdata;
+      datap->data_size = netgroup_resp.result_len;
+      datap->cursor = respdata;
+      datap->first = 1;
+      datap->nip = (nss_action_list) -1l;
+      datap->known_groups = NULL;
+      datap->needed_groups = NULL;
     }
 
   return retval;

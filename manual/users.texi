@@ -2661,7 +2661,8 @@ value of @code{0} means no further entries exist or internal errors occurred.
 @c   nss_lookup_function dup @ascudlopen @ascuplugin @ascuheap @asulock @acucorrupt @aculock @acsfd @acsmem
 @c   *fct @ascuplugin
 @c   nscd_getnetgrent ok
-@c    rawmemchr dup ok
+@c    memchr dup ok
+@c    mempcpy dup ok
 @c   internal_setnetgrent_reuse dup @mtslocale @ascudlopen @ascuplugin @ascuheap @asulock @acucorrupt @aculock @acsfd @acsmem
 @c   strcmp dup ok
 @c   malloc dup @ascuheap @acsmem

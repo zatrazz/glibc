@@ -72,8 +72,19 @@ endnetgrent_hook (struct __netgrent *datap)
 {
   enum nss_status (*endfct) (struct __netgrent *);
 
-  if (datap->nip == NULL || datap->nip == (nss_action_list) -1l)
+  if (datap->nip == NULL)
     return;
+
+  if (datap->nip == (nss_action_list) -1l)
+    {
+      /* The data was allocated by __nscd_setnetgrent.  */
+      free (datap->data);
+      datap->data = NULL;
+      datap->data_size = 0;
+      datap->cursor = NULL;
+      datap->nip = NULL;
+      return;
+    }
 
   endfct = __nss_lookup_function (datap->nip, "endnetgrent");
   if (endfct != NULL)
@@ -168,6 +179,9 @@ setnetgrent (const char *group)
 
   __libc_lock_lock (lock);
 
+  /* Release the previous enumeration, which may have come from nscd.  */
+  __internal_endnetgrent (&dataset);
+
   result = nscd_setnetgrent (group);
   if (result < 0)
     result = __internal_setnetgrent (group, &dataset);
@@ -198,28 +212,53 @@ endnetgrent (void)
 }
 
 #ifdef USE_NSCD
-static const char *
-get_nonempty_val (const char *in)
-{
-  if (*in == '\0')
-    return NULL;
-  return in;
-}
-
 static enum nss_status
 nscd_getnetgrent (struct __netgrent *datap, char *buffer, size_t buflen,
 		  int *errnop)
 {
-  if (datap->cursor >= datap->data + datap->data_size)
+  const char *end = datap->data + datap->data_size;
+  const char *cp = datap->cursor;
+  const char *fields[3];
+  size_t lengths[3];
+  size_t total = 0;
+
+  if (cp >= end)
     return NSS_STATUS_UNAVAIL;
 
+  for (int i = 0; i < 3; ++i)
+    {
+      const char *nul = memchr (cp, '\0', end - cp);
+      if (nul == NULL)
+	return NSS_STATUS_UNAVAIL;
+      fields[i] = cp;
+      lengths[i] = nul - cp + 1;
+      total += lengths[i];
+      cp = nul + 1;
+    }
+
+  /* The strings must remain valid after further netgroup calls, so
+     they are copied to the caller's buffer (bug 31572).  The cursor is
+     not advanced on failure, so that the caller can retry with a larger
+     buffer.  */
+  if (total > buflen)
+    {
+      *errnop = ERANGE;
+      return NSS_STATUS_TRYAGAIN;
+    }
+
+  const char *values[3];
+  for (int i = 0; i < 3; ++i)
+    {
+      /* Empty strings are reported as NULL.  */
+      values[i] = lengths[i] > 1 ? buffer : NULL;
+      buffer = __mempcpy (buffer, fields[i], lengths[i]);
+    }
+
   datap->type = triple_val;
-  datap->val.triple.host = get_nonempty_val (datap->cursor);
-  datap->cursor = strchr (datap->cursor, '\0') + 1;
-  datap->val.triple.user = get_nonempty_val (datap->cursor);
-  datap->cursor = strchr (datap->cursor, '\0') + 1;
-  datap->val.triple.domain = get_nonempty_val (datap->cursor);
-  datap->cursor = strchr (datap->cursor, '\0') + 1;
+  datap->val.triple.host = values[0];
+  datap->val.triple.user = values[1];
+  datap->val.triple.domain = values[2];
+  datap->cursor = (char *) cp;
 
   return NSS_STATUS_SUCCESS;
 }
