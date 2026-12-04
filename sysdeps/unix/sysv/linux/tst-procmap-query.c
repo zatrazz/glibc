@@ -23,6 +23,7 @@
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <pthread.h>
+#include <setjmp.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -39,6 +40,7 @@
 #include <support/check.h>
 #include <support/namespace.h>
 #include <support/support.h>
+#include <support/temp_file.h>
 #include <support/xunistd.h>
 
 /* The default Linux stack guard gap in pages, which pthread_getattr_np
@@ -141,6 +143,12 @@ struct results
   /* The same, with an accessible mapping just below the range.  */
   uintptr_t stack_low_gap_below;
   size_t stack_size_gap_below;
+  /* Whether the fortify %n check accepts format strings in various
+     mappings.  */
+  bool sprintf_rdonly;
+  bool sprintf_writable;
+  bool sprintf_rdonly_two_mappings;
+  bool sprintf_rdonly_to_writable;
 };
 
 static void
@@ -241,11 +249,117 @@ check_initial_stack (struct results *res)
 #endif
 }
 
+/* The fortify %n check looks up format strings outside of loaded objects
+   in /proc/self/maps.  */
+
+extern int __sprintf_chk (char *, int, size_t, const char *, ...);
+
+static sigjmp_buf chk_fail_buf;
+static volatile bool chk_fail_ok;
+
+static void
+fortify_handler (int sig)
+{
+  if (chk_fail_ok)
+    {
+      chk_fail_ok = false;
+      siglongjmp (chk_fail_buf, 1);
+    }
+  else
+    _exit (127);
+}
+
+/* Return true if sprintf with the fortify %n check accepts FMT, which
+   must be "%s%n", or false if it aborts.  */
+static bool
+sprintf_n_allowed (const char *fmt)
+{
+  char buf[16];
+  int n = -1;
+  chk_fail_ok = true;
+  if (sigsetjmp (chk_fail_buf, 1) == 0)
+    {
+      TEST_COMPARE (__sprintf_chk (buf, 2, sizeof (buf), fmt, "F", &n), 1);
+      chk_fail_ok = false;
+      TEST_COMPARE (n, 1);
+      TEST_COMPARE_STRING (buf, "F");
+      return true;
+    }
+  return false;
+}
+
+/* Three pages for the format strings: a page of FD, an anonymous page,
+   and a PROT_NONE page.  The different backing keeps the first two pages
+   in separate mappings even with the same protection.  */
+static char *fmt_pages;
+static int fmt_fd = -1;
+
+static void
+setup_fmt_pages (void)
+{
+  fmt_pages = xmmap (NULL, 3 * pagesize, PROT_NONE,
+		     MAP_PRIVATE | MAP_ANONYMOUS, -1);
+  char *contents = xmalloc (pagesize);
+  memset (contents, ' ', pagesize);
+  /* The first half of a format string that continues on the next
+     page.  */
+  memcpy (contents + pagesize - 2, "%s", 2);
+  /* A format string that fits in the page.  */
+  strcpy (contents, "%s%n");
+  fmt_fd = create_temp_file ("tst-procmap-query-", NULL);
+  TEST_VERIFY_EXIT (fmt_fd >= 0);
+  xwrite (fmt_fd, contents, pagesize);
+  free (contents);
+  void *p = mmap (fmt_pages, pagesize, PROT_READ, MAP_PRIVATE | MAP_FIXED,
+		  fmt_fd, 0);
+  TEST_VERIFY_EXIT (p == fmt_pages);
+}
+
+/* Set the protection of the anonymous page, which starts with the second
+   half of the format string.  */
+static void
+protect_second_page (int prot)
+{
+  char *page = fmt_pages + pagesize;
+  xmprotect (page, pagesize, PROT_READ | PROT_WRITE);
+  strcpy (page, "%n");
+  xmprotect (page, pagesize, prot);
+}
+
+static void
+check_sprintf (struct results *res)
+{
+  char *page = fmt_pages + pagesize;
+
+  /* A format string in a read-only mapping.  */
+  res->sprintf_rdonly = sprintf_n_allowed (fmt_pages);
+  TEST_VERIFY (res->sprintf_rdonly);
+
+  /* A format string in a writable mapping.  */
+  protect_second_page (PROT_READ | PROT_WRITE);
+  strcpy (page, "%s%n");
+  res->sprintf_writable = sprintf_n_allowed (page);
+  TEST_VERIFY (!res->sprintf_writable);
+
+  /* A format string across two read-only mappings.  */
+  protect_second_page (PROT_READ);
+  res->sprintf_rdonly_two_mappings
+    = sprintf_n_allowed (fmt_pages + pagesize - 2);
+  TEST_VERIFY (res->sprintf_rdonly_two_mappings);
+
+  /* A format string that continues in a writable mapping.  */
+  protect_second_page (PROT_READ | PROT_WRITE);
+  res->sprintf_rdonly_to_writable
+    = sprintf_n_allowed (fmt_pages + pagesize - 2);
+  TEST_VERIFY (!res->sprintf_rdonly_to_writable);
+}
+
 static void
 run_checks (struct results *res)
 {
   memset (res, 0, sizeof (*res));
   check_initial_stack (res);
+  check_sprintf (res);
 }
 
 static void
@@ -259,6 +373,12 @@ compare_results (const struct results *a, const struct results *b)
   TEST_COMPARE (a->stack_size_gap, b->stack_size_gap);
   TEST_COMPARE (a->stack_low_gap_below, b->stack_low_gap_below);
   TEST_COMPARE (a->stack_size_gap_below, b->stack_size_gap_below);
+  TEST_COMPARE (a->sprintf_rdonly, b->sprintf_rdonly);
+  TEST_COMPARE (a->sprintf_writable, b->sprintf_writable);
+  TEST_COMPARE (a->sprintf_rdonly_two_mappings,
+		b->sprintf_rdonly_two_mappings);
+  TEST_COMPARE (a->sprintf_rdonly_to_writable,
+		b->sprintf_rdonly_to_writable);
 }
 
 static struct results with_procmap_query;
@@ -285,6 +405,11 @@ run_without_proc (void *closure)
 {
   if (!disable_open ())
     return;
+
+  /* The fortify %n check accepts any format string if /proc is not
+     available.  */
+  protect_second_page (PROT_READ | PROT_WRITE);
+  TEST_VERIFY (sprintf_n_allowed (fmt_pages + pagesize - 2));
 
   struct rlimit rl;
   TEST_COMPARE (getrlimit (RLIMIT_STACK, &rl), 0);
@@ -317,6 +442,8 @@ do_test (void)
 {
   support_need_proc ("needs /proc/self/maps");
   pagesize = sysconf (_SC_PAGESIZE);
+  set_fortify_handler (fortify_handler);
+  setup_fmt_pages ();
 
   if (procmap_query_works ())
     {
@@ -334,6 +461,8 @@ do_test (void)
   support_isolate_in_subprocess (run_without_procmap_query, NULL);
   support_isolate_in_subprocess (run_without_proc, NULL);
 
+  xmunmap (fmt_pages, 3 * pagesize);
+  xclose (fmt_fd);
   return 0;
 }
 
