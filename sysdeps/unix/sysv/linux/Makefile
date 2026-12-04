@@ -307,6 +307,7 @@ tests-static += \
   # tests-static
 
 tests-internal += \
+  tst-procmap-query \
   tst-procutils \
   # tests-internal
 tests-static += \

@@ -19,7 +19,9 @@
 #include <errno.h>
 #include <ldsodefs.h>
 #include <libc-pointer-arith.h>
+#include <not-cancel.h>
 #include <pthreadP.h>
+#include <procmap-query.h>
 #include <procmaps.h>
 #include <stdint.h>
 #include <string.h>
@@ -66,6 +68,78 @@ find_stack_vma (uintptr_t start, uintptr_t end, const char *perm, void *arg)
   return false;
 }
 
+/* Same as find_stack_vma over the whole /proc/self/maps, but with the
+   PROCMAP_QUERY ioctl on the /proc/self/maps file descriptor FD.  LIMIT is
+   the RLIMIT_STACK value.  Return 0 on success, ENOENT if no mapping
+   contains ARGS->stack_end, or -1 if the ioctl failed and the caller
+   should parse the /proc/self/maps text instead.  */
+static int
+find_stack_procmap_query (int fd, struct find_stack_args *args, rlim_t limit)
+{
+  struct procmap_query q;
+  int r = procmap_query (fd, args->stack_end, 0, &q);
+  if (r == -ENOENT)
+    return ENOENT;
+  if (r != 0)
+    return -1;
+  args->from = q.vma_start;
+  args->to = q.vma_end;
+  args->found = true;
+
+#if _STACK_GROWS_DOWN
+  /* PROCMAP_QUERY can only search upwards, so walk the mappings up to the
+     stack mapping, starting from the lowest address where a mapping can
+     still limit the stack: the kernel limits the stack mapping size to
+     RLIMIT_STACK, and keeps the guard gap below it.  The last mapping
+     found is the closest one below the stack.  Usually there are none.  */
+  uintptr_t gap = STACK_GUARD_GAP_PAGES * GLRO(dl_pagesize);
+  uintptr_t addr = args->to > limit ? args->to - limit : 0;
+  addr = addr > gap ? addr - gap : 0;
+  while (addr < args->from)
+    {
+      if (procmap_query (fd, addr, PROCMAP_QUERY_COVERING_OR_NEXT_VMA, &q)
+	  != 0)
+	return -1;
+      if (q.vma_start >= args->from)
+	break;
+      args->last_to = q.vma_end;
+      args->last_accessible = (q.vma_flags
+			       & (PROCMAP_QUERY_VMA_READABLE
+				  | PROCMAP_QUERY_VMA_WRITABLE
+				  | PROCMAP_QUERY_VMA_EXECUTABLE)) != 0;
+      addr = q.vma_end;
+    }
+#endif
+
+  return 0;
+}
+
+/* Look up the mapping that contains ARGS->stack_end, and the closest one
+   below it for _STACK_GROWS_DOWN, in /proc/self/maps.  LIMIT is the
+   RLIMIT_STACK value.  Return 0 on success, ENOENT if no mapping contains
+   ARGS->stack_end, or -1 with errno set if /proc/self/maps can not be
+   read.  */
+static int
+find_stack (struct find_stack_args *args, rlim_t limit)
+{
+  /* The PROCMAP_QUERY ioctl (Linux 6.11) looks up a mapping without
+     formatting and parsing the whole file.  */
+  int fd = procmap_open ();
+  if (fd == -1)
+    return -1;
+  int r = find_stack_procmap_query (fd, args, limit);
+  __close_nocancel_nostatus (fd);
+  if (r != -1)
+    return r;
+
+  /* Linux 6.10 and earlier fail the ioctl with ENOTTY, and so does
+     qemu-user, which replaces /proc/self/maps with a generated file.  */
+  *args = (struct find_stack_args) { .stack_end = args->stack_end };
+  if (__libc_procmaps_iterate (find_stack_vma, args) == procutils_read_error)
+    return -1;
+  return args->found ? 0 : ENOENT;
+}
+
 int
 __pthread_main_stack (void **stackaddr, size_t *stacksize)
 {
@@ -87,9 +161,8 @@ __pthread_main_stack (void **stackaddr, size_t *stacksize)
 #if _STACK_GROWS_DOWN
   stack_end += GLRO(dl_pagesize);
 #endif
-  /* The safest way to get the top of the stack is to read
-     /proc/self/maps and locate the line into which __libc_stack_end
-     falls.  */
+  /* The safest way to get the top of the stack is to look up the mapping
+     that contains __libc_stack_end in /proc/self/maps.  */
   struct find_stack_args args =
     {
       .stack_end = (uintptr_t) __libc_stack_end,
@@ -103,8 +176,8 @@ __pthread_main_stack (void **stackaddr, size_t *stacksize)
   bool has_last_to = false;
 #endif
 
-  if (__libc_procmaps_iterate (find_stack_vma, &args)
-      == procutils_read_error)
+  int r = find_stack (&args, rl.rlim_cur);
+  if (r == -1)
     {
       int saved_errno = errno;
 #if _STACK_GROWS_DOWN
@@ -123,9 +196,9 @@ __pthread_main_stack (void **stackaddr, size_t *stacksize)
       return saved_errno;
 #endif
     }
-  else if (!args.found)
+  else if (r != 0)
     /* No entry was found (there should always be one).  */
-    return ENOENT;
+    return r;
   else
     {
       to = args.to;
