@@ -191,17 +191,25 @@ _Static_assert (offsetof (tcbhead_t, __glibc_unused2) == 0x80,
 # define THREAD_GSCOPE_FLAG_USED   1
 # define THREAD_GSCOPE_FLAG_WAIT   2
 
-/* clang does not support __seg_fs in asm constraint.  */
+/* GCC does not allow atomic builtins on __seg_fs pointers, while clang
+   (without llvm-project PR 246428) drops the segment override from
+   __seg_fs memory operands in inline asm.  */
 # ifdef __clang__
-#  define FS_ASM "%%fs:"
+#  define THREAD_GSCOPE_RESET_FLAG() \
+  do									      \
+    { int __res								      \
+	= __atomic_exchange_n (&((struct pthread __seg_fs *)0)		      \
+				 ->header.gscope_flag,			      \
+			       THREAD_GSCOPE_FLAG_UNUSED, __ATOMIC_RELEASE);  \
+      if (__res == THREAD_GSCOPE_FLAG_WAIT)				      \
+	lll_futex_wake (&THREAD_SELF->header.gscope_flag, 1, LLL_PRIVATE);    \
+    }									      \
+  while (0)
 # else
-#  define FS_ASM
-# endif
-
-# define THREAD_GSCOPE_RESET_FLAG() \
+#  define THREAD_GSCOPE_RESET_FLAG() \
   do									      \
     { int __res;							      \
-      asm volatile ("xchgl " FS_ASM "%1, %0"				      \
+      asm volatile ("xchgl %1, %0"					      \
 		    : "=r" (__res)					      \
 		    : "m" (((struct pthread __seg_fs *)0)->header.gscope_flag), \
 		      "0" (THREAD_GSCOPE_FLAG_UNUSED));			      \
@@ -209,6 +217,7 @@ _Static_assert (offsetof (tcbhead_t, __glibc_unused2) == 0x80,
 	lll_futex_wake (&THREAD_SELF->header.gscope_flag, 1, LLL_PRIVATE);    \
     }									      \
   while (0)
+# endif
 # define THREAD_GSCOPE_SET_FLAG() \
   THREAD_SETMEM (THREAD_SELF, header.gscope_flag, THREAD_GSCOPE_FLAG_USED)
 
