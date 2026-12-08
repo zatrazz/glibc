@@ -2872,7 +2872,9 @@ check_arrival (re_match_context_t *mctx, state_array_t *path, Idx top_node,
 
   str_idx = path->next_idx ? path->next_idx : top_str;
 
-  /* Temporary modify MCTX.  */
+  /* Temporary modify MCTX.  PATH owns PATH->array, so MCTX must be restored
+     on every exit from here on; otherwise the caller frees the array twice
+     and leaks the original state log.  */
   backup_state_log = mctx->state_log;
   backup_cur_idx = mctx->input.cur_idx;
   mctx->state_log = path->array;
@@ -2884,13 +2886,10 @@ check_arrival (re_match_context_t *mctx, state_array_t *path, Idx top_node,
     {
       err = re_node_set_init_1 (&next_nodes, top_node);
       if (__glibc_unlikely (err != REG_NOERROR))
-	return err;
+	goto done;
       err = check_arrival_expand_ecl (dfa, &next_nodes, subexp_num, type);
       if (__glibc_unlikely (err != REG_NOERROR))
-	{
-	  re_node_set_free (&next_nodes);
-	  return err;
-	}
+	goto done;
     }
   else
     {
@@ -2899,7 +2898,7 @@ check_arrival (re_match_context_t *mctx, state_array_t *path, Idx top_node,
 	{
 	  err = re_node_set_init_copy (&next_nodes, &cur_state->nodes);
 	  if (__glibc_unlikely (err != REG_NOERROR))
-	    return err;
+	    goto done;
 	}
       else
 	re_node_set_init_empty (&next_nodes);
@@ -2911,17 +2910,11 @@ check_arrival (re_match_context_t *mctx, state_array_t *path, Idx top_node,
 	  err = expand_bkref_cache (mctx, &next_nodes, str_idx,
 				    subexp_num, type);
 	  if (__glibc_unlikely (err != REG_NOERROR))
-	    {
-	      re_node_set_free (&next_nodes);
-	      return err;
-	    }
+	    goto done;
 	}
       cur_state = re_acquire_state_context (&err, dfa, &next_nodes, context);
       if (__glibc_unlikely (cur_state == NULL && err != REG_NOERROR))
-	{
-	  re_node_set_free (&next_nodes);
-	  return err;
-	}
+	goto done;
       mctx->state_log[str_idx] = cur_state;
     }
 
@@ -2933,10 +2926,7 @@ check_arrival (re_match_context_t *mctx, state_array_t *path, Idx top_node,
 	  err = re_node_set_merge (&next_nodes,
 				   &mctx->state_log[str_idx + 1]->nodes);
 	  if (__glibc_unlikely (err != REG_NOERROR))
-	    {
-	      re_node_set_free (&next_nodes);
-	      return err;
-	    }
+	    goto done;
 	}
       if (cur_state)
 	{
@@ -2944,52 +2934,43 @@ check_arrival (re_match_context_t *mctx, state_array_t *path, Idx top_node,
 					      &cur_state->non_eps_nodes,
 					      &next_nodes);
 	  if (__glibc_unlikely (err != REG_NOERROR))
-	    {
-	      re_node_set_free (&next_nodes);
-	      return err;
-	    }
+	    goto done;
 	}
       ++str_idx;
       if (next_nodes.nelem)
 	{
 	  err = check_arrival_expand_ecl (dfa, &next_nodes, subexp_num, type);
 	  if (__glibc_unlikely (err != REG_NOERROR))
-	    {
-	      re_node_set_free (&next_nodes);
-	      return err;
-	    }
+	    goto done;
 	  err = expand_bkref_cache (mctx, &next_nodes, str_idx,
 				    subexp_num, type);
 	  if (__glibc_unlikely (err != REG_NOERROR))
-	    {
-	      re_node_set_free (&next_nodes);
-	      return err;
-	    }
+	    goto done;
 	}
       context = re_string_context_at (&mctx->input, str_idx - 1, mctx->eflags);
       cur_state = re_acquire_state_context (&err, dfa, &next_nodes, context);
       if (__glibc_unlikely (cur_state == NULL && err != REG_NOERROR))
-	{
-	  re_node_set_free (&next_nodes);
-	  return err;
-	}
+	goto done;
       mctx->state_log[str_idx] = cur_state;
       null_cnt = cur_state == NULL ? null_cnt + 1 : 0;
     }
-  re_node_set_free (&next_nodes);
   cur_nodes = (mctx->state_log[last_str] == NULL ? NULL
 	       : &mctx->state_log[last_str]->nodes);
   path->next_idx = str_idx;
+
+  /* Then check the current node set has the node LAST_NODE.  */
+  err = (cur_nodes != NULL && re_node_set_contains (cur_nodes, last_node)
+	 ? REG_NOERROR : REG_NOMATCH);
+
+ done:
+  /* If the initialization of NEXT_NODES failed, its elems is NULL.  */
+  re_node_set_free (&next_nodes);
 
   /* Fix MCTX.  */
   mctx->state_log = backup_state_log;
   mctx->input.cur_idx = backup_cur_idx;
 
-  /* Then check the current node set has the node LAST_NODE.  */
-  if (cur_nodes != NULL && re_node_set_contains (cur_nodes, last_node))
-    return REG_NOERROR;
-
-  return REG_NOMATCH;
+  return err;
 }
 
 /* Helper functions for check_arrival.  */
