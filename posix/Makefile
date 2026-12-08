@@ -314,6 +314,7 @@ tests := \
   tst-regcomp-truncated \
   tst-regex \
   tst-regex2 \
+  tst-regexec-backref-free \
   tst-regexec-regs-free \
   tst-regexloc \
   tst-rxspencer \
@@ -580,6 +581,7 @@ $(objpfx)tst-rxspencer-no-utf8.out: $(gen-locales)
 $(objpfx)tst-regcomp-truncated.out: $(gen-locales)
 $(objpfx)tst-regcomp-bracket-free.out: $(gen-locales)
 $(objpfx)tst-regexec-regs-free.out: $(gen-locales)
+$(objpfx)tst-regexec-backref-free.out: $(gen-locales)
 endif
 
 # If we will use the generic uname implementation, we must figure out what
