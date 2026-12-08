@@ -1123,6 +1123,10 @@ check_matching (re_match_context_t *mctx, bool fl_longest_match,
 	}
 
       cur_state = transit_state (&err, mctx, cur_state);
+      /* Check for errors before merge_state_with_log, which might find a
+	 state in the log and overwrite ERR.  */
+      if (__glibc_unlikely (cur_state == NULL && err != REG_NOERROR))
+	return -2;
       if (mctx->state_log != NULL)
 	cur_state = merge_state_with_log (&err, mctx, cur_state);
 
@@ -1135,9 +1139,18 @@ check_matching (re_match_context_t *mctx, bool fl_longest_match,
 	    return -2;
 
 	  if (mctx->state_log == NULL
-	      || (match && !fl_longest_match)
-	      || (cur_state = find_recover_state (&err, mctx)) == NULL)
+	      || (match && !fl_longest_match))
 	    break;
+
+	  cur_state = find_recover_state (&err, mctx);
+	  if (cur_state == NULL)
+	    {
+	      /* MCTX might be inconsistent after an error, so it can not be
+		 used to try another match.  */
+	      if (__glibc_unlikely (err != REG_NOERROR))
+		return -2;
+	      break;
+	    }
 	}
 
       if (__glibc_unlikely (at_init_state))

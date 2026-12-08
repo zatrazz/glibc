@@ -22,7 +22,12 @@
    restoring it, so the array was freed twice and the state log leaked.
 
    Each regexec allocation fails in turn, and the interposed allocator
-   reports invalid frees and leaks.  */
+   reports invalid frees and leaks.
+
+   This test fails each allocation done by regexec in turn.  The allocator is
+   interposed (see tst-regex-malloc-common.c) to track all the blocks
+   allocated between regcomp and regfree, so an invalid free or a leak is
+   detected without depending on the malloc consistency checks.  */
 
 #include <array_length.h>
 #include <locale.h>
@@ -66,6 +71,10 @@ static const struct testcase_t testcases[] =
      order.  The match starts after "x", and the offsets are in
      bytes.  */
   { "en_US.UTF-8", "(.)(.*)\\2\\1", "x\u00e9\u00e8\u00e8\u00e9", 1, 9 },
+  /* The string is long enough to require extending the buffers.  */
+  { "en_US.UTF-8", "(.+)\\1",
+    "\u00e9\u00e8\u00e9\u00e8\u00e9\u00e8\u00e9\u00e8\u00e9\u00e8\u00e9\u00e8"
+    "abc", 0, 24 },
 };
 
 static void
@@ -108,7 +117,9 @@ run_test (void *closure)
 
   regex_malloc_track_end (what);
 
-  if (!regex_malloc_injected ())
+  /* regexec might recover from the failure, and it reports the ones it can
+     not recover from as REG_NOMATCH.  */
+  if (!regex_malloc_injected () || ret != REG_NOMATCH)
     check_match (t, ret, match);
 }
 
