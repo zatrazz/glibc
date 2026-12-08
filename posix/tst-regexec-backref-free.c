@@ -21,6 +21,9 @@
    used to return without restoring the state log if an allocation failed, so
    the array was freed twice and the state log was leaked.
 
+   Also, check_matching used to ignore some allocation failures and proceed
+   with an inconsistent match context.
+
    This test fails each allocation done by regexec in turn.  The allocator is
    interposed to track all the blocks allocated between regcomp and regfree,
    so an invalid free or a leak is detected without depending on the malloc
@@ -148,6 +151,10 @@ static const struct test_case test_cases[] =
   { "C", "((a*)\\2b)*\\1c", "aabaabc", 0, 7 },
   /* Multibyte characters, U+00E9 and U+00E8.  */
   { "en_US.UTF-8", "(.)(.*)\\2\\1", "x\u00e9\u00e8\u00e8\u00e9", 1, 9 },
+  /* The string is long enough to require extending the buffers.  */
+  { "en_US.UTF-8", "(.+)\\1",
+    "\u00e9\u00e8\u00e9\u00e8\u00e9\u00e8\u00e9\u00e8\u00e9\u00e8\u00e9\u00e8"
+    "abc", 0, 24 },
 };
 
 static void
@@ -188,7 +195,9 @@ run_test (const struct test_case *t, unsigned int inject_at)
   TEST_COMPARE (ret_comp, 0);
   bool injected = allocation_count > inject_at;
 
-  if (!injected)
+  /* regexec might recover from the failure, and it reports the ones it can
+     not recover from as REG_NOMATCH.  */
+  if (!injected || ret != REG_NOMATCH)
     check_match (t, ret, match);
 
   TEST_COMPARE (invalid_frees, 0);
