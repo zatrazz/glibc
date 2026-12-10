@@ -3871,8 +3871,9 @@ build_charclass_op (re_dfa_t *dfa, RE_TRANSLATE_TYPE trans,
       mbcset = NULL;
       /* Then join them by ALT node.  */
       tree = create_tree (dfa, tree, mbc_tree, OP_ALT);
-      if (__glibc_likely (mbc_tree != NULL))
-	return tree;
+      if (__glibc_unlikely (tree == NULL))
+	goto build_word_op_espace;
+      return tree;
     }
   else
     {
@@ -3886,7 +3887,8 @@ build_charclass_op (re_dfa_t *dfa, RE_TRANSLATE_TYPE trans,
  build_word_op_espace:
   re_free (sbcset);
 #ifdef RE_ENABLE_I18N
-  free_charset (mbcset);
+  if (mbcset != NULL)
+    free_charset (mbcset);
 #endif /* RE_ENABLE_I18N */
   *err = REG_ESPACE;
   return NULL;

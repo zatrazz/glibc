@@ -84,14 +84,16 @@ static const struct test_case tests[] =
 static const char *const locales[] =
   { "C", "en_US.UTF-8", "de_DE.ISO-8859-1", "ja_JP.EUC-JP" };
 
-/* Patterns compiled with prefixes, with REG_EXTENDED.  */
-static const char *const prefixed_tests[] =
+/* Patterns compiled with prefixes, with REG_EXTENDED, and matched
+   against the same prefix followed by STRING.  */
+static const struct test_case prefixed_tests[] =
   {
-    "[ab]|[cd]e",
-    "([ab]c)+",
-    "[ab]{2,3}d",
-    "\\w\\b[[:alpha:]]",
-    "(\\W|[x-z])*",
+    { "[ab]|[cd]e", 0, "a" },
+    { "([ab]c)+", 0, "a" },
+    { "[ab]{2,3}d", 0, "a" },
+    { "\\w\\b[[:alpha:]]", 0, "a" },
+    { "(\\W|[x-z])*", 0, "a" },
+    { "\\wb", 0, "ab" },
   };
 
 struct run_args
@@ -200,8 +202,12 @@ do_test (void)
 	{
 	  char pattern[64];
 	  snprintf (pattern, sizeof (pattern), "%.*s%s%s", len,
-		    "xxxxxxxxxxxxxxxx", odd ? "z*" : "", prefixed_tests[i]);
-	  struct test_case tc = { pattern, REG_EXTENDED, "xxa" };
+		    "xxxxxxxxxxxxxxxx", odd ? "z*" : "",
+		    prefixed_tests[i].pattern);
+	  char string[64];
+	  snprintf (string, sizeof (string), "%.*s%s", len,
+		    "xxxxxxxxxxxxxxxx", prefixed_tests[i].string);
+	  struct test_case tc = { pattern, REG_EXTENDED, string };
 	  struct run_args a = { .tc = &tc, .locale = "en_US.UTF-8" };
 	  compute_expected (&a);
 	  TEST_COMPARE (a.expected_ret == 0 || a.expected_ret == REG_NOMATCH,
