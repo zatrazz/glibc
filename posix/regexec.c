@@ -1342,8 +1342,8 @@ push_fail_stack (struct re_fail_stack_t *fs, Idx str_idx, Idx dest_node,
 		 re_node_set *eps_via_nodes)
 {
   reg_errcode_t err;
-  Idx num = fs->num++;
-  if (fs->num == fs->alloc)
+  Idx num = fs->num;
+  if (num == fs->alloc)
     {
       Idx new_alloc;
       if (__glibc_unlikely (INT_MULTIPLY_WRAPV (fs->alloc, 2, &new_alloc)
@@ -1366,7 +1366,15 @@ push_fail_stack (struct re_fail_stack_t *fs, Idx str_idx, Idx dest_node,
   memcpy (fs->stack[num].regs, regs, sizeof (regmatch_t) * nregs);
   memcpy (fs->stack[num].regs + nregs, prevregs, sizeof (regmatch_t) * nregs);
   err = re_node_set_init_copy (&fs->stack[num].eps_via_nodes, eps_via_nodes);
-  return err;
+  if (__glibc_unlikely (err != REG_NOERROR))
+    {
+      re_free (fs->stack[num].regs);
+      return err;
+    }
+  /* Only count the entry once it is complete, since
+     free_fail_stack_return frees its members.  */
+  fs->num = num + 1;
+  return REG_NOERROR;
 }
 
 static Idx

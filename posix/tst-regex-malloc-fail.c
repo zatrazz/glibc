@@ -61,6 +61,9 @@ static const struct test_case tests[] =
     { "\\(a\\)\\{2\\}b", 0, "aab" },
     { "(a)(b)\\2\\1", REG_EXTENDED, "abba" },
     { "\\(a*\\)\\1b", 0, "aaaab" },
+    /* Back-references that need the fail stack of set_regs.  */
+    { "(a*)(a*)\\1", REG_EXTENDED, "aaaa" },
+    { "(a|aa)+\\1", REG_EXTENDED, "aaaa" },
     { "\\<wo\\w*\\>", 0, "a word" },
     { "\\bfo\\B.", 0, "foo" },
     { "\\`a\\'", 0, "a" },
