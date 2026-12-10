@@ -980,8 +980,16 @@ free_workarea_compile (regex_t *preg)
 {
   re_dfa_t *dfa = preg->buffer;
   bin_tree_storage_t *storage, *next;
+  Idx nnodes = dfa->str_tree_storage_idx;
   for (storage = dfa->str_tree_storage; storage; storage = next)
     {
+      /* Free the character sets of the tokens that were not added to
+	 the DFA, which then owns them.  This only happens if the
+	 compilation failed.  */
+      for (Idx i = 0; i < nnodes; ++i)
+	if (storage->data[i].node_idx == -1)
+	  free_token (&storage->data[i].token);
+      nnodes = BIN_TREE_STORAGE_SIZE;
       next = storage->next;
       re_free (storage);
     }
@@ -1038,10 +1046,9 @@ create_initial_state (re_dfa_t *dfa)
 	    Idx dest_idx = dfa->edests[node_idx].elems[0];
 	    if (!re_node_set_contains (&init_nodes, dest_idx))
 	      {
-		reg_errcode_t merge_err
-                  = re_node_set_merge (&init_nodes, dfa->eclosures + dest_idx);
-		if (merge_err != REG_NOERROR)
-		  return merge_err;
+		err = re_node_set_merge (&init_nodes, dfa->eclosures + dest_idx);
+		if (__glibc_unlikely (err != REG_NOERROR))
+		  goto out;
 		i = 0;
 	      }
 	  }
@@ -1051,7 +1058,7 @@ create_initial_state (re_dfa_t *dfa)
   dfa->init_state = re_acquire_state_context (&err, dfa, &init_nodes, 0);
   /* We don't check ERR here, since the initial state must not be NULL.  */
   if (__glibc_unlikely (dfa->init_state == NULL))
-    return err;
+    goto out;
   if (dfa->init_state->has_constraint)
     {
       dfa->init_state_word = re_acquire_state_context (&err, dfa, &init_nodes,
@@ -1065,14 +1072,16 @@ create_initial_state (re_dfa_t *dfa)
       if (__glibc_unlikely (dfa->init_state_word == NULL
 			    || dfa->init_state_nl == NULL
 			    || dfa->init_state_begbuf == NULL))
-	return err;
+	goto out;
     }
   else
     dfa->init_state_word = dfa->init_state_nl
       = dfa->init_state_begbuf = dfa->init_state;
+  err = REG_NOERROR;
 
+ out:
   re_node_set_free (&init_nodes);
-  return REG_NOERROR;
+  return err;
 }
 
 #ifdef RE_ENABLE_I18N
@@ -1717,7 +1726,7 @@ calc_eclosure_iter (re_node_set *new_set, re_dfa_t *dfa, Idx node, bool root)
       err = duplicate_node_closure (dfa, node, node, node,
 				    dfa->nodes[node].constraint);
       if (__glibc_unlikely (err != REG_NOERROR))
-	return err;
+	goto out_free;
     }
 
   /* Expand each epsilon destination nodes.  */
@@ -1739,14 +1748,12 @@ calc_eclosure_iter (re_node_set *new_set, re_dfa_t *dfa, Idx node, bool root)
 	  {
 	    err = calc_eclosure_iter (&eclosure_elem, dfa, edest, false);
 	    if (__glibc_unlikely (err != REG_NOERROR))
-	      return err;
+	      goto out_free;
 	  }
 	else
 	  eclosure_elem = dfa->eclosures[edest];
 	/* Merge the epsilon closure of 'edest'.  */
 	err = re_node_set_merge (&eclosure, &eclosure_elem);
-	if (__glibc_unlikely (err != REG_NOERROR))
-	  return err;
 	/* If the epsilon closure of 'edest' is incomplete,
 	   the epsilon closure of this node is also incomplete.  */
 	if (dfa->eclosures[edest].nelem == 0)
@@ -1754,6 +1761,8 @@ calc_eclosure_iter (re_node_set *new_set, re_dfa_t *dfa, Idx node, bool root)
 	    incomplete = true;
 	    re_node_set_free (&eclosure_elem);
 	  }
+	if (__glibc_unlikely (err != REG_NOERROR))
+	  goto out_free;
       }
 
   if (incomplete && !root)
@@ -1762,6 +1771,10 @@ calc_eclosure_iter (re_node_set *new_set, re_dfa_t *dfa, Idx node, bool root)
     dfa->eclosures[node] = eclosure;
   *new_set = eclosure;
   return REG_NOERROR;
+
+ out_free:
+  re_node_set_free (&eclosure);
+  return err;
 }
 
 /* Functions for token which are used in the parser.  */
@@ -2652,7 +2665,11 @@ parse_dup_op (bin_tree_t *elem, re_string_t *regexp, re_dfa_t *dfa,
       }
 
   if (old_tree)
-    tree = create_tree (dfa, old_tree, tree, CONCAT);
+    {
+      tree = create_tree (dfa, old_tree, tree, CONCAT);
+      if (__glibc_unlikely (tree == NULL))
+	goto parse_dup_op_espace;
+    }
 
   return tree;
 
@@ -3357,6 +3374,9 @@ parse_bracket_exp (re_string_t *regexp, re_dfa_t *dfa, re_token_t *token,
       mbc_tree = create_token_tree (dfa, NULL, NULL, &br_token);
       if (__glibc_unlikely (mbc_tree == NULL))
 	goto parse_bracket_exp_espace;
+      /* MBC_TREE owns MBCSET now, free_workarea_compile frees it if the
+	 compilation fails.  */
+      mbcset = NULL;
       for (sbc_idx = 0; sbc_idx < BITSET_WORDS; ++sbc_idx)
 	if (sbcset[sbc_idx])
 	  break;
@@ -3370,6 +3390,7 @@ parse_bracket_exp (re_string_t *regexp, re_dfa_t *dfa, re_token_t *token,
 	  work_tree = create_token_tree (dfa, NULL, NULL, &br_token);
 	  if (__glibc_unlikely (work_tree == NULL))
 	    goto parse_bracket_exp_espace;
+	  sbcset = NULL;
 
 	  /* Then join them by ALT node.  */
 	  work_tree = create_tree (dfa, work_tree, mbc_tree, OP_ALT);
@@ -3732,6 +3753,9 @@ build_charclass_op (re_dfa_t *dfa, RE_TRANSLATE_TYPE trans,
   tree = create_token_tree (dfa, NULL, NULL, &br_token);
   if (__glibc_unlikely (tree == NULL))
     goto build_word_op_espace;
+  /* TREE owns SBCSET now, free_workarea_compile frees it if the
+     compilation fails.  */
+  sbcset = NULL;
 
 #ifdef RE_ENABLE_I18N
   if (dfa->mb_cur_max > 1)
@@ -3744,6 +3768,7 @@ build_charclass_op (re_dfa_t *dfa, RE_TRANSLATE_TYPE trans,
       mbc_tree = create_token_tree (dfa, NULL, NULL, &br_token);
       if (__glibc_unlikely (mbc_tree == NULL))
 	goto build_word_op_espace;
+      mbcset = NULL;
       /* Then join them by ALT node.  */
       tree = create_tree (dfa, tree, mbc_tree, OP_ALT);
       if (__glibc_likely (mbc_tree != NULL))
@@ -3891,6 +3916,8 @@ static reg_errcode_t
 free_tree (void *extra, bin_tree_t *node)
 {
   free_token (&node->token);
+  /* Do not free the character set again in free_workarea_compile.  */
+  node->token.duplicated = 1;
   return REG_NOERROR;
 }
 
