@@ -311,6 +311,7 @@ tests := \
   tst-preadwrite \
   tst-preadwrite64 \
   tst-regcomp-bracket-free \
+  tst-regcomp-deep \
   tst-regcomp-truncated \
   tst-regex \
   tst-regex-malloc-fail \

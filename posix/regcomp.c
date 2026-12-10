@@ -53,8 +53,9 @@ static Idx duplicate_node (re_dfa_t *dfa, Idx org_idx, unsigned int constraint);
 static Idx search_duplicated_node (const re_dfa_t *dfa, Idx org_node,
 				   unsigned int constraint);
 static reg_errcode_t calc_eclosure (re_dfa_t *dfa);
+struct eclosure_stack;
 static reg_errcode_t calc_eclosure_iter (re_node_set *new_set, re_dfa_t *dfa,
-					 Idx node, bool root);
+					 Idx node, struct eclosure_stack *stack);
 static reg_errcode_t calc_inveclosure (re_dfa_t *dfa);
 static Idx fetch_number (re_string_t *input, re_token_t *token,
 			 reg_syntax_t syntax);
@@ -1659,6 +1660,23 @@ calc_inveclosure (re_dfa_t *dfa)
   return REG_NOERROR;
 }
 
+/* An entry of the stack of calc_eclosure_iter: the epsilon closure of
+   NODE, computed up to its epsilon destination number EDEST_IDX.  */
+struct eclosure_frame
+{
+  Idx node;
+  Idx edest_idx;
+  re_node_set eclosure;
+  /* Whether the closure of a destination was not complete.  */
+  bool incomplete;
+};
+
+struct eclosure_stack
+{
+  struct eclosure_frame *frames;
+  Idx alloc;
+};
+
 /* Calculate "eclosure" for all the node in DFA.  */
 
 static reg_errcode_t
@@ -1666,6 +1684,7 @@ calc_eclosure (re_dfa_t *dfa)
 {
   Idx node_idx;
   bool incomplete;
+  struct eclosure_stack stack = { NULL, 0 };
   DEBUG_ASSERT (dfa->nodes_len > 0);
   incomplete = false;
   /* For each nodes, calculate epsilon closure.  */
@@ -1687,9 +1706,12 @@ calc_eclosure (re_dfa_t *dfa)
       if (dfa->eclosures[node_idx].nelem != 0)
 	continue;
       /* Calculate epsilon closure of 'node_idx'.  */
-      err = calc_eclosure_iter (&eclosure_elem, dfa, node_idx, true);
+      err = calc_eclosure_iter (&eclosure_elem, dfa, node_idx, &stack);
       if (__glibc_unlikely (err != REG_NOERROR))
-	return err;
+	{
+	  re_free (stack.frames);
+	  return err;
+	}
 
       if (dfa->eclosures[node_idx].nelem == 0)
 	{
@@ -1697,90 +1719,148 @@ calc_eclosure (re_dfa_t *dfa)
 	  re_node_set_free (&eclosure_elem);
 	}
     }
+  re_free (stack.frames);
   return REG_NOERROR;
 }
 
-/* Calculate epsilon closure of NODE.  */
+/* Calculate epsilon closure of NODE, and of the nodes it reaches whose
+   closure is not calculated yet.  The chains of epsilon transitions can
+   be as long as the DFA, so use STACK instead of recursion.  */
 
 static reg_errcode_t
-calc_eclosure_iter (re_node_set *new_set, re_dfa_t *dfa, Idx node, bool root)
+calc_eclosure_iter (re_node_set *new_set, re_dfa_t *dfa, Idx node,
+		    struct eclosure_stack *stack)
 {
   reg_errcode_t err;
-  Idx i;
-  re_node_set eclosure;
-  bool incomplete = false;
-  err = re_node_set_alloc (&eclosure, dfa->edests[node].nelem + 1);
-  if (__glibc_unlikely (err != REG_NOERROR))
-    return err;
+  struct eclosure_frame *frame;
+  Idx depth = 0;
+  /* The node whose closure is to be calculated next, or -1.  */
+  Idx next = node;
 
-  /* An epsilon closure includes itself.  */
-  eclosure.elems[eclosure.nelem++] = node;
-
-  /* This indicates that we are calculating this node now.
-     We reference this value to avoid infinite loop.  */
-  dfa->eclosures[node].nelem = -1;
-
-  /* If the current node has constraints, duplicate all nodes
-     since they must inherit the constraints.  */
-  if (dfa->nodes[node].constraint
-      && dfa->edests[node].nelem
-      && !dfa->nodes[dfa->edests[node].elems[0]].duplicated)
+  while (true)
     {
-      err = duplicate_node_closure (dfa, node, node, node,
-				    dfa->nodes[node].constraint);
-    }
+      if (next != -1)
+	{
+	  node = next;
+	  next = -1;
+	  if (depth == stack->alloc)
+	    {
+	      Idx new_alloc;
+	      if (__glibc_unlikely (ckd_mul (&new_alloc, stack->alloc, 2)
+				    || ckd_add (&new_alloc, new_alloc, 1)
+				    || (SIZE_MAX / sizeof (struct eclosure_frame)
+					< new_alloc)))
+		{
+		  err = REG_ESPACE;
+		  goto out_free;
+		}
+	      struct eclosure_frame *new_frames
+		= re_realloc (stack->frames, struct eclosure_frame, new_alloc);
+	      if (__glibc_unlikely (new_frames == NULL))
+		{
+		  err = REG_ESPACE;
+		  goto out_free;
+		}
+	      stack->frames = new_frames;
+	      stack->alloc = new_alloc;
+	    }
+	  frame = &stack->frames[depth];
+	  err = re_node_set_alloc (&frame->eclosure,
+				   dfa->edests[node].nelem + 1);
+	  if (__glibc_unlikely (err != REG_NOERROR))
+	    goto out_free;
+	  ++depth;
+	  frame->node = node;
+	  frame->edest_idx = 0;
+	  frame->incomplete = false;
 
-  /* Expand each epsilon destination nodes.  */
-  if (__glibc_likely (err == REG_NOERROR)
-      && IS_EPSILON_NODE (dfa->nodes[node].type))
-    for (i = 0; i < dfa->edests[node].nelem; ++i)
-      {
-	re_node_set eclosure_elem;
-	Idx edest = dfa->edests[node].elems[i];
-	/* If calculating the epsilon closure of 'edest' is in progress,
-	   return intermediate result.  */
-	if (dfa->eclosures[edest].nelem == -1)
-	  {
-	    incomplete = true;
-	    continue;
-	  }
-	/* If we haven't calculated the epsilon closure of 'edest' yet,
-	   calculate now. Otherwise use calculated epsilon closure.  */
-	if (dfa->eclosures[edest].nelem == 0)
-	  {
-	    err = calc_eclosure_iter (&eclosure_elem, dfa, edest, false);
-	    if (__glibc_unlikely (err != REG_NOERROR))
-	      break;
-	  }
-	else
-	  eclosure_elem = dfa->eclosures[edest];
-	/* Merge the epsilon closure of 'edest'.  */
-	err = re_node_set_merge (&eclosure, &eclosure_elem);
-	/* If the epsilon closure of 'edest' is incomplete,
-	   the epsilon closure of this node is also incomplete.  */
-	if (dfa->eclosures[edest].nelem == 0)
-	  {
-	    incomplete = true;
-	    re_node_set_free (&eclosure_elem);
-	  }
-	if (__glibc_unlikely (err != REG_NOERROR))
-	  break;
-      }
+	  /* An epsilon closure includes itself.  */
+	  frame->eclosure.elems[frame->eclosure.nelem++] = node;
 
-  if (err != REG_NOERROR)
-    re_node_set_free (&eclosure);
-  else
-    {
-      if (incomplete && !root)
+	  /* This indicates that we are calculating this node now.
+	     We reference this value to avoid infinite loop.  */
+	  dfa->eclosures[node].nelem = -1;
+
+	  /* If the current node has constraints, duplicate all nodes
+	     since they must inherit the constraints.  */
+	  if (dfa->nodes[node].constraint
+	      && dfa->edests[node].nelem
+	      && !dfa->nodes[dfa->edests[node].elems[0]].duplicated)
+	    {
+	      err = duplicate_node_closure (dfa, node, node, node,
+					    dfa->nodes[node].constraint);
+	      if (__glibc_unlikely (err != REG_NOERROR))
+		goto out_free;
+	    }
+	}
+
+      frame = &stack->frames[depth - 1];
+      node = frame->node;
+
+      /* Expand each epsilon destination nodes.  */
+      if (IS_EPSILON_NODE (dfa->nodes[node].type)
+	  && frame->edest_idx < dfa->edests[node].nelem)
+	{
+	  Idx edest = dfa->edests[node].elems[frame->edest_idx];
+	  /* If calculating the epsilon closure of 'edest' is in progress,
+	     return intermediate result.  */
+	  if (dfa->eclosures[edest].nelem == -1)
+	    {
+	      frame->incomplete = true;
+	      ++frame->edest_idx;
+	    }
+	  /* If we haven't calculated the epsilon closure of 'edest' yet,
+	     calculate now, and merge it once it is calculated.  */
+	  else if (dfa->eclosures[edest].nelem == 0)
+	    next = edest;
+	  /* Otherwise merge the calculated epsilon closure.  */
+	  else
+	    {
+	      err = re_node_set_merge (&frame->eclosure,
+				       &dfa->eclosures[edest]);
+	      if (__glibc_unlikely (err != REG_NOERROR))
+		goto out_free;
+	      ++frame->edest_idx;
+	    }
+	  continue;
+	}
+
+      /* The epsilon closure of NODE is calculated.  It is incomplete if
+	 the closure of a destination was in progress, and then it is only
+	 stored for the first node.  */
+      re_node_set eclosure = frame->eclosure;
+      --depth;
+      if (frame->incomplete && depth > 0)
 	dfa->eclosures[node].nelem = 0;
       else
 	dfa->eclosures[node] = eclosure;
-      *new_set = eclosure;
+      if (depth == 0)
+	{
+	  *new_set = eclosure;
+	  return REG_NOERROR;
+	}
+
+      /* Merge it into the epsilon closure of the previous node.  */
+      frame = &stack->frames[depth - 1];
+      err = re_node_set_merge (&frame->eclosure, &eclosure);
+      /* If the epsilon closure of NODE is incomplete,
+	 the epsilon closure of the previous node is also incomplete.  */
+      if (dfa->eclosures[node].nelem == 0)
+	{
+	  frame->incomplete = true;
+	  re_node_set_free (&eclosure);
+	}
+      if (__glibc_unlikely (err != REG_NOERROR))
+	goto out_free;
+      ++frame->edest_idx;
     }
 
+ out_free:
+  while (depth > 0)
+    re_node_set_free (&stack->frames[--depth].eclosure);
   return err;
 }
-
+
 /* Functions for token which are used in the parser.  */
 
 /* Fetch a token from INPUT.
