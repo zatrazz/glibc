@@ -1058,10 +1058,14 @@ re_node_set_add_intersect (re_node_set *dest, const re_node_set *src1,
     return REG_NOERROR;
 
   /* We need dest->nelem + 2 * elems_in_intersection; this is a
-     conservative estimate.  */
+     conservative estimate.  NEW_ALLOC also bounds SBASE below.  */
+  Idx new_alloc;
+  if (__glibc_unlikely (INT_ADD_WRAPV (src1->nelem, src2->nelem, &new_alloc)
+			|| INT_ADD_WRAPV (new_alloc, dest->alloc, &new_alloc)
+			|| SIZE_MAX / sizeof (Idx) < new_alloc))
+    return REG_ESPACE;
   if (src1->nelem + src2->nelem + dest->nelem > dest->alloc)
     {
-      Idx new_alloc = src1->nelem + src2->nelem + dest->alloc;
       Idx *new_elems = re_realloc (dest->elems, Idx, new_alloc);
       if (__glibc_unlikely (new_elems == NULL))
 	return REG_ESPACE;
@@ -1147,8 +1151,12 @@ re_node_set_init_union (re_node_set *dest, const re_node_set *src1,
   Idx i1, i2, id;
   if (src1 != NULL && src1->nelem > 0 && src2 != NULL && src2->nelem > 0)
     {
-      dest->alloc = src1->nelem + src2->nelem;
-      dest->elems = re_malloc (Idx, dest->alloc);
+      if (__glibc_unlikely (INT_ADD_WRAPV (src1->nelem, src2->nelem,
+					   &dest->alloc)
+			    || SIZE_MAX / sizeof (Idx) < dest->alloc))
+	dest->elems = NULL;
+      else
+	dest->elems = re_malloc (Idx, dest->alloc);
       if (__glibc_unlikely (dest->elems == NULL))
 	return REG_ESPACE;
     }
@@ -1199,9 +1207,14 @@ re_node_set_merge (re_node_set *dest, const re_node_set *src)
   Idx is, id, sbase, delta;
   if (src == NULL || src->nelem == 0)
     return REG_NOERROR;
+  /* NEW_ALLOC also bounds SBASE below.  */
+  Idx new_alloc;
+  if (__glibc_unlikely (INT_ADD_WRAPV (src->nelem, dest->alloc, &new_alloc)
+			|| INT_MULTIPLY_WRAPV (new_alloc, 2, &new_alloc)
+			|| SIZE_MAX / sizeof (Idx) < new_alloc))
+    return REG_ESPACE;
   if (dest->alloc < 2 * src->nelem + dest->nelem)
     {
-      Idx new_alloc = 2 * (src->nelem + dest->alloc);
       Idx *new_buffer = re_realloc (dest->elems, Idx, new_alloc);
       if (__glibc_unlikely (new_buffer == NULL))
 	return REG_ESPACE;
@@ -1302,12 +1315,15 @@ re_node_set_insert (re_node_set *set, Idx elem)
   /* Realloc if we need.  */
   if (set->alloc == set->nelem)
     {
-      Idx *new_elems;
-      set->alloc = set->alloc * 2;
-      new_elems = re_realloc (set->elems, Idx, set->alloc);
+      Idx new_alloc;
+      if (__glibc_unlikely (INT_MULTIPLY_WRAPV (set->alloc, 2, &new_alloc)
+			    || SIZE_MAX / sizeof (Idx) < new_alloc))
+	return false;
+      Idx *new_elems = re_realloc (set->elems, Idx, new_alloc);
       if (__glibc_unlikely (new_elems == NULL))
 	return false;
       set->elems = new_elems;
+      set->alloc = new_alloc;
     }
 
   /* Move the elements which follows the new element.  Test the
@@ -1341,12 +1357,16 @@ re_node_set_insert_last (re_node_set *set, Idx elem)
   /* Realloc if we need.  */
   if (set->alloc == set->nelem)
     {
-      Idx *new_elems;
-      set->alloc = (set->alloc + 1) * 2;
-      new_elems = re_realloc (set->elems, Idx, set->alloc);
+      Idx new_alloc;
+      if (__glibc_unlikely (INT_ADD_WRAPV (set->alloc, 1, &new_alloc)
+			    || INT_MULTIPLY_WRAPV (new_alloc, 2, &new_alloc)
+			    || SIZE_MAX / sizeof (Idx) < new_alloc))
+	return false;
+      Idx *new_elems = re_realloc (set->elems, Idx, new_alloc);
       if (__glibc_unlikely (new_elems == NULL))
 	return false;
       set->elems = new_elems;
+      set->alloc = new_alloc;
     }
 
   /* Insert the new element.  */
@@ -1592,7 +1612,12 @@ register_state (const re_dfa_t *dfa, re_dfastate_t *newstate,
   spot = dfa->state_table + (hash & dfa->state_hash_mask);
   if (__glibc_unlikely (spot->alloc <= spot->num))
     {
-      Idx new_alloc = 2 * spot->num + 2;
+      Idx new_alloc;
+      if (__glibc_unlikely (INT_ADD_WRAPV (spot->num, 1, &new_alloc)
+			    || INT_MULTIPLY_WRAPV (new_alloc, 2, &new_alloc)
+			    || (SIZE_MAX / sizeof (re_dfastate_t *)
+				< new_alloc)))
+	return REG_ESPACE;
       re_dfastate_t **new_array = re_realloc (spot->array, re_dfastate_t *,
 					      new_alloc);
       if (__glibc_unlikely (new_array == NULL))
