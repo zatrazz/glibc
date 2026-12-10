@@ -2568,6 +2568,11 @@ parse_expression (re_string_t *regexp, regex_t *preg, re_token_t *token,
   return tree;
 }
 
+/* The maximum nesting depth of the subexpressions.  The parser calls
+   itself for each subexpression, so this bounds its stack usage, which
+   is about 700 bytes for each level on aarch64.  */
+#define RE_NEST_MAX 1000
+
 /* This function build the following tree, from regular expression
    (<reg_exp>):
 	 SUBEXP
@@ -2582,6 +2587,13 @@ parse_sub_exp (re_string_t *regexp, regex_t *preg, re_token_t *token,
   re_dfa_t *dfa = preg->buffer;
   bin_tree_t *tree;
   size_t cur_nsub;
+
+  if (__glibc_unlikely (nest > RE_NEST_MAX))
+    {
+      *err = REG_ESIZE;
+      return NULL;
+    }
+
   cur_nsub = preg->re_nsub++;
 
   fetch_token (token, regexp, syntax | RE_CARET_ANCHORS_HERE);
