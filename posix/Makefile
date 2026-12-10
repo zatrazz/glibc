@@ -313,6 +313,7 @@ tests := \
   tst-regcomp-bracket-free \
   tst-regcomp-truncated \
   tst-regex \
+  tst-regex-malloc-fail \
   tst-regex2 \
   tst-regexec-backref-free \
   tst-regexec-regs-free \
@@ -581,6 +582,7 @@ $(objpfx)tst-rxspencer-no-utf8.out: $(gen-locales)
 $(objpfx)tst-regcomp-truncated.out: $(gen-locales)
 $(objpfx)tst-regcomp-bracket-free.out: $(gen-locales)
 $(objpfx)tst-regexec-regs-free.out: $(gen-locales)
+$(objpfx)tst-regex-malloc-fail.out: $(gen-locales)
 $(objpfx)tst-regexec-backref-free.out: $(gen-locales)
 endif
 
