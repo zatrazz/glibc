@@ -25,111 +25,18 @@
    with an inconsistent match context.
 
    This test fails each allocation done by regexec in turn.  The allocator is
-   interposed to track all the blocks allocated between regcomp and regfree,
-   so an invalid free or a leak is detected without depending on the malloc
-   consistency checks.  */
+   interposed (see tst-regex-malloc-common.c) to track all the blocks
+   allocated between regcomp and regfree, so an invalid free or a leak is
+   detected without depending on the malloc consistency checks.  */
 
 #include <array_length.h>
-#include <errno.h>
 #include <locale.h>
 #include <regex.h>
-#include <stdbool.h>
-#include <stddef.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <support/check.h>
 #include <support/support.h>
 
-extern __typeof (malloc) __libc_malloc;
-extern __typeof (calloc) __libc_calloc;
-extern __typeof (realloc) __libc_realloc;
-extern __typeof (free) __libc_free;
-
-/* Blocks allocated while TRACKING is set and not yet freed.  */
-enum { max_blocks = 8192 };
-static void *blocks[max_blocks];
-static size_t nblocks;
-static bool tracking;
-
-/* Number of blocks that did not fit in BLOCKS, and number of calls to free
-   or realloc with a pointer that is not in BLOCKS.  */
-static unsigned int overflows;
-static unsigned int invalid_frees;
-
-/* If INJECTING is set, the allocation number FAILING_ALLOCATION fails.  */
-static bool injecting;
-static unsigned int allocation_count;
-static unsigned int failing_allocation;
-
-static bool
-fail_this_allocation (void)
-{
-  if (!injecting || allocation_count++ != failing_allocation)
-    return false;
-  errno = ENOMEM;
-  return true;
-}
-
-static void *
-add_block (void *ptr)
-{
-  if (tracking && ptr != NULL)
-    {
-      if (nblocks < max_blocks)
-	blocks[nblocks++] = ptr;
-      else
-	++overflows;
-    }
-  return ptr;
-}
-
-/* Return false if PTR is not a live block.  */
-static bool
-remove_block (void *ptr)
-{
-  if (!tracking || ptr == NULL)
-    return true;
-  for (size_t i = nblocks; i-- > 0; )
-    if (blocks[i] == ptr)
-      {
-	blocks[i] = blocks[--nblocks];
-	return true;
-      }
-  ++invalid_frees;
-  return false;
-}
-
-void *
-malloc (size_t size)
-{
-  return fail_this_allocation () ? NULL : add_block (__libc_malloc (size));
-}
-
-void *
-calloc (size_t a, size_t b)
-{
-  return fail_this_allocation () ? NULL : add_block (__libc_calloc (a, b));
-}
-
-void *
-realloc (void *ptr, size_t size)
-{
-  /* The regex code does not call realloc with a zero size, so PTR is only
-     released if the call succeeds.  */
-  if (fail_this_allocation () || !remove_block (ptr))
-    return NULL;
-  void *newptr = __libc_realloc (ptr, size);
-  add_block (newptr != NULL ? newptr : ptr);
-  return newptr;
-}
-
-void
-free (void *ptr)
-{
-  /* Ignore invalid calls, so the test can proceed and report them.  */
-  if (remove_block (ptr))
-    __libc_free (ptr);
-}
+#include "tst-regex-malloc-common.c"
 
 struct test_case
 {
@@ -168,47 +75,37 @@ check_match (const struct test_case *t, int ret, const regmatch_t *match)
     }
 }
 
-/* Run the test failing the allocation number INJECT_AT of regexec.  Return
-   false if regexec performs fewer allocations.  */
-static bool
-run_test (const struct test_case *t, unsigned int inject_at)
+/* Run the test T, failing the allocation number
+   regex_malloc->failing_allocation of regexec.  */
+static void
+run_test (void *closure)
 {
+  const struct test_case *t = closure;
   regex_t reg;
   regmatch_t match[3];
 
-  nblocks = overflows = invalid_frees = 0;
-  allocation_count = 0;
-  failing_allocation = inject_at;
+  char what[128];
+  snprintf (what, sizeof (what), "\"%s\" on \"%s\"", t->regexp, t->string);
 
-  tracking = true;
+  regex_malloc_track_begin ();
   int ret_comp = regcomp (&reg, t->regexp, REG_EXTENDED);
   int ret = -1;
   if (ret_comp == 0)
     {
-      injecting = true;
+      regex_malloc_inject_begin ();
       ret = regexec (&reg, t->string, array_length (match), match, 0);
-      injecting = false;
+      regex_malloc_inject_end ();
       regfree (&reg);
     }
-  tracking = false;
+
+  regex_malloc_track_end (what);
 
   TEST_COMPARE (ret_comp, 0);
-  bool injected = allocation_count > inject_at;
 
   /* regexec might recover from the failure, and it reports the ones it can
      not recover from as REG_NOMATCH.  */
-  if (!injected || ret != REG_NOMATCH)
+  if (!regex_malloc_injected () || ret != REG_NOMATCH)
     check_match (t, ret, match);
-
-  TEST_COMPARE (invalid_frees, 0);
-  TEST_COMPARE (nblocks, 0);
-  TEST_COMPARE (overflows, 0);
-
-  if (invalid_frees != 0 || nblocks != 0)
-    printf ("info: \"%s\" on \"%s\": failed allocation %u\n", t->regexp,
-	    t->string, inject_at);
-
-  return injected;
 }
 
 static int
@@ -226,12 +123,10 @@ do_test (void)
       TEST_COMPARE (regexec (&reg, t->string, 0, NULL, 0), 0);
       regfree (&reg);
 
-      unsigned int inject_at = 0;
-      while (run_test (t, inject_at))
-	++inject_at;
+      unsigned int count = regex_malloc_run (run_test, (void *) t);
       printf ("info: \"%s\" on \"%s\": %u allocations\n", t->regexp,
-	      t->string, inject_at);
-      TEST_VERIFY (inject_at > 0);
+	      t->string, count);
+      TEST_VERIFY (count > 0);
     }
 
   return 0;
