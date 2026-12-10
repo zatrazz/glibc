@@ -3126,7 +3126,9 @@ parse_bracket_exp (re_string_t *regexp, re_dfa_t *dfa, re_token_t *token,
   const unsigned char *extra = NULL;
 #endif
 
-  re_token_t br_token;
+  /* Only the type and the operand are set below, and the other fields
+     are copied to the parse tree and to the DFA nodes.  */
+  re_token_t br_token = { 0 };
   re_bitset_ptr_t sbcset;
 #ifdef RE_ENABLE_I18N
   re_charset_t *mbcset;
