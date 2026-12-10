@@ -315,6 +315,7 @@ tests := \
   tst-regex \
   tst-regex2 \
   tst-regexec-backref-free \
+  tst-regexec-regs-free \
   tst-regexloc \
   tst-rxspencer \
   tst-rxspencer-no-utf8 \

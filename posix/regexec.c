@@ -476,6 +476,7 @@ re_copy_regs (struct re_registers *regs, regmatch_t *pmatch, Idx nregs,
       if (__glibc_unlikely (regs->end == NULL))
 	{
 	  re_free (regs->start);
+	  regs->start = NULL;
 	  return REGS_UNALLOCATED;
 	}
       regs->num_regs = need_regs;
@@ -486,17 +487,15 @@ re_copy_regs (struct re_registers *regs, regmatch_t *pmatch, Idx nregs,
 	 leave it alone.  */
       if (__glibc_unlikely (need_regs > regs->num_regs))
 	{
+	  /* Store each array as soon as it is reallocated, so REGS does
+	     not refer to freed memory if the second realloc fails.  */
 	  regoff_t *new_start = re_realloc (regs->start, regoff_t, need_regs);
-	  regoff_t *new_end;
 	  if (__glibc_unlikely (new_start == NULL))
 	    return REGS_UNALLOCATED;
-	  new_end = re_realloc (regs->end, regoff_t, need_regs);
-	  if (__glibc_unlikely (new_end == NULL))
-	    {
-	      re_free (new_start);
-	      return REGS_UNALLOCATED;
-	    }
 	  regs->start = new_start;
+	  regoff_t *new_end = re_realloc (regs->end, regoff_t, need_regs);
+	  if (__glibc_unlikely (new_end == NULL))
+	    return REGS_UNALLOCATED;
 	  regs->end = new_end;
 	  regs->num_regs = need_regs;
 	}
