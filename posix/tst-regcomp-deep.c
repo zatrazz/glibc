@@ -16,10 +16,13 @@
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-/* regcomp computed the epsilon closures of the DFA nodes recursively,
-   with a recursion as deep as the longest chain of epsilon transitions,
-   so a long pattern could exhaust the stack.  The patterns are compiled
-   in a thread with a small stack, so they do not need to be large.  */
+/* regcomp parses the subexpressions recursively, and it computed the
+   epsilon closures of the DFA nodes recursively, with a recursion as
+   deep as the longest chain of epsilon transitions.  A long pattern
+   could exhaust the stack in both cases.  The nesting depth of the
+   subexpressions is now limited, and the epsilon closures are computed
+   without recursion.  The patterns are compiled in threads with a
+   limited stack, so they do not need to be large.  */
 
 #include <regex.h>
 #include <stdlib.h>
@@ -50,6 +53,47 @@ optional_chain_thread (void *closure)
   return NULL;
 }
 
+/* Compile COUNT nested subexpressions around "a", with OPEN and CLOSE
+   as the parentheses, and return the result of regcomp.  */
+static int
+compile_nested (int count, const char *open, const char *close,
+		int cflags)
+{
+  size_t open_len = strlen (open);
+  size_t close_len = strlen (close);
+  char *pattern = xmalloc (count * (open_len + close_len) + 2);
+  char *p = pattern;
+  for (int i = 0; i < count; ++i)
+    p = mempcpy (p, open, open_len);
+  *p++ = 'a';
+  for (int i = 0; i < count; ++i)
+    p = mempcpy (p, close, close_len);
+  *p = '\0';
+
+  regex_t re;
+  int ret = regcomp (&re, pattern, cflags);
+  if (ret == 0)
+    {
+      TEST_COMPARE (regexec (&re, "xa", 0, NULL, 0), 0);
+      TEST_COMPARE (regexec (&re, "x", 0, NULL, 0), REG_NOMATCH);
+      regfree (&re);
+    }
+  free (pattern);
+  return ret;
+}
+
+static void *
+nested_thread (void *closure)
+{
+  /* The nesting depth is limited to 1000.  */
+  TEST_COMPARE (compile_nested (1000, "(", ")", REG_EXTENDED), 0);
+  TEST_COMPARE (compile_nested (1001, "(", ")", REG_EXTENDED), REG_ESIZE);
+  TEST_COMPARE (compile_nested (100000, "(", ")", REG_EXTENDED), REG_ESIZE);
+  TEST_COMPARE (compile_nested (1000, "\\(", "\\)", 0), 0);
+  TEST_COMPARE (compile_nested (100000, "\\(", "\\)", 0), REG_ESIZE);
+  return NULL;
+}
+
 static int
 do_test (void)
 {
@@ -57,6 +101,11 @@ do_test (void)
   xpthread_attr_init (&attr);
   support_set_small_thread_stack_size (&attr, false);
   xpthread_join (xpthread_create (&attr, optional_chain_thread, NULL));
+
+  /* The parser needs about 700 bytes of stack for each level on
+     aarch64, and the 100000 levels would need much more than this.  */
+  xpthread_attr_setstacksize (&attr, 4 * 1024 * 1024);
+  xpthread_join (xpthread_create (&attr, nested_thread, NULL));
   xpthread_attr_destroy (&attr);
   return 0;
 }
