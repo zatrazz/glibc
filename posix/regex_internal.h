@@ -606,7 +606,7 @@ typedef struct
   Idx nbkref_ents;
   Idx abkref_ents;
   struct re_backref_cache_entry *bkref_ents;
-  int max_mb_elem_len;
+  Idx max_mb_elem_len;
   Idx nsub_tops;
   Idx asub_tops;
   re_sub_match_top_t **sub_tops;

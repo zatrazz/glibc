@@ -1345,12 +1345,17 @@ push_fail_stack (struct re_fail_stack_t *fs, Idx str_idx, Idx dest_node,
   Idx num = fs->num;
   if (num == fs->alloc)
     {
+      Idx new_alloc;
+      if (__glibc_unlikely (ckd_mul (&new_alloc, fs->alloc, 2)
+			    || (SIZE_MAX / sizeof (struct re_fail_stack_ent_t)
+				< new_alloc)))
+	return REG_ESPACE;
       struct re_fail_stack_ent_t *new_array;
       new_array = re_realloc (fs->stack, struct re_fail_stack_ent_t,
-                              fs->alloc * 2);
+			      new_alloc);
       if (new_array == NULL)
 	return REG_ESPACE;
-      fs->alloc *= 2;
+      fs->alloc = new_alloc;
       fs->stack = new_array;
     }
   fs->stack[num].idx = str_idx;
@@ -2863,11 +2868,14 @@ check_arrival (re_match_context_t *mctx, state_array_t *path, Idx top_node,
 
   subexp_num = dfa->nodes[top_node].opr.idx;
   /* Extend the buffer if we need.  */
-  if (__glibc_unlikely (path->alloc < last_str + mctx->max_mb_elem_len + 1))
+  Idx incr_alloc;
+  if (__glibc_unlikely (ckd_add (&incr_alloc, last_str, mctx->max_mb_elem_len)
+			|| ckd_add (&incr_alloc, incr_alloc, 1)))
+    return REG_ESPACE;
+  if (__glibc_unlikely (path->alloc < incr_alloc))
     {
       re_dfastate_t **new_array;
       Idx old_alloc = path->alloc;
-      Idx incr_alloc = last_str + mctx->max_mb_elem_len + 1;
       Idx new_alloc;
       if (__glibc_unlikely (IDX_MAX - old_alloc < incr_alloc))
 	return REG_ESPACE;
@@ -4137,15 +4145,20 @@ match_ctx_add_entry (re_match_context_t *mctx, Idx node, Idx str_idx, Idx from,
 {
   if (mctx->nbkref_ents >= mctx->abkref_ents)
     {
+      Idx new_alloc;
+      if (__glibc_unlikely (ckd_mul (&new_alloc, mctx->abkref_ents, 2)
+			    || (SIZE_MAX / sizeof (struct re_backref_cache_entry)
+				< new_alloc)))
+	return REG_ESPACE;
       struct re_backref_cache_entry* new_entry;
       new_entry = re_realloc (mctx->bkref_ents, struct re_backref_cache_entry,
-			      mctx->abkref_ents * 2);
+			      new_alloc);
       if (__glibc_unlikely (new_entry == NULL))
 	return REG_ESPACE;
       mctx->bkref_ents = new_entry;
       memset (mctx->bkref_ents + mctx->nbkref_ents, '\0',
 	      sizeof (struct re_backref_cache_entry) * mctx->abkref_ents);
-      mctx->abkref_ents *= 2;
+      mctx->abkref_ents = new_alloc;
     }
   if (mctx->nbkref_ents > 0
       && mctx->bkref_ents[mctx->nbkref_ents - 1].str_idx == str_idx)
@@ -4206,7 +4219,11 @@ match_ctx_add_subtop (re_match_context_t *mctx, Idx node, Idx str_idx)
   DEBUG_ASSERT (mctx->asub_tops > 0);
   if (__glibc_unlikely (mctx->nsub_tops == mctx->asub_tops))
     {
-      Idx new_asub_tops = mctx->asub_tops * 2;
+      Idx new_asub_tops;
+      if (__glibc_unlikely (ckd_mul (&new_asub_tops, mctx->asub_tops, 2)
+			    || (SIZE_MAX / sizeof (re_sub_match_top_t *)
+				< new_asub_tops)))
+	return REG_ESPACE;
       re_sub_match_top_t **new_array = re_realloc (mctx->sub_tops,
 						   re_sub_match_top_t *,
 						   new_asub_tops);
@@ -4233,7 +4250,12 @@ match_ctx_add_sublast (re_sub_match_top_t *subtop, Idx node, Idx str_idx)
   re_sub_match_last_t *new_entry;
   if (__glibc_unlikely (subtop->nlasts == subtop->alasts))
     {
-      Idx new_alasts = 2 * subtop->alasts + 1;
+      Idx new_alasts;
+      if (__glibc_unlikely (ckd_mul (&new_alasts, subtop->alasts, 2)
+			    || ckd_add (&new_alasts, new_alasts, 1)
+			    || (SIZE_MAX / sizeof (re_sub_match_last_t *)
+				< new_alasts)))
+	return NULL;
       re_sub_match_last_t **new_array = re_realloc (subtop->lasts,
 						    re_sub_match_last_t *,
 						    new_alasts);
